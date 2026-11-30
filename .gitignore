@@ -48,3 +48,4 @@ evaluation/experiment/local_dataset/*
 evaluation/experiment/runs/
 evaluation/experiment/blocked/
 evaluation/experiment/logs/
+analysis_out/

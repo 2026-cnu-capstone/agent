@@ -3,7 +3,7 @@
 범용 에이전트(plain)와 제안 시스템(agent, 계층형 멀티 에이전트)을 같은 사건·같은 MCP 도구로 실행해 정답률을 비교한다.
 모델 호출은 모두 본인 컴퓨터의 Claude Code CLI를 헤드리스(`claude -p`)로 부르며, **본인 Claude 구독 로그인**을 쓴다. API 키는 필요 없고, 있어도 쓰지 않는다.
 
-받기: `git clone -b exp/final-system-runkit https://github.com/2026-cnu-capstone/agent.git`
+받기: `git clone -b develop https://github.com/2026-cnu-capstone/agent.git`
 
 ## 준비물
 
@@ -48,6 +48,21 @@ runkit/run.sh stop                                            # 진행 중인 1�
 - 회차마다 범용 → 제안 순서로 하나씩 실행한다. 이미 결과가 있는 회차는 건너뛴다.
 - **구독 사용 한도**에 닿으면 그 회차를 무효로 두고 정지한다. 한도가 풀린 뒤 같은 명령을 다시 주면 이어서 돈다. 제안 시스템은 모델 호출이 많아 한 회차에 사용량을 크게 쓴다.
 - 텔레그램 알림을 받으려면 실행 전에 `export TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=...`.
+
+## 내 디스크 이미지 분석하기
+
+공개 실습 이미지가 아닌 임의의 이미지는 `analyze.sh`로 분석한다. 제안 시스템을 한 번 실행해 보고서를 저장하며, 전략·계획 승인은 자동으로 진행한다.
+
+```
+runkit/analyze.sh --image /경로/이미지.E01 --prompt "사건 설명과 확인할 항목"
+runkit/analyze.sh --image /경로/이미지.E01 --prompt-file 의뢰문.txt --model haiku55 --max-steps 3 --name test
+runkit/analyze.sh status [이름]
+```
+
+결과는 `analysis_out/<이름>/`에 저장된다: `report.md`(보고서), `plan.md`(전략·계획), `steps.md`(단계별 결과), `evidence.dfxml`, `result.json`, `run.log`, `extracted/`(분석 중 이미지에서 꺼낸 파일).
+
+- 지원 형식은 Dissect가 여는 형식(E01, raw, VMDK, VHD, VHDX, QCOW2)이며, Windows 이미지로 개발·시험했다.
+- 도구가 이미지에서 읽은 내용이 Claude로 전송된다. 개인정보나 기밀이 든 이미지는 외부 전송이 허용되는지 먼저 확인한다.
 
 ## 결과
 
