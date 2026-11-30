@@ -41,3 +41,10 @@ docker-compose.yml
 
 # Test cache
 .cache/
+
+# 실험 실행 산출물
+evaluation/experiment/local_dataset/*
+!evaluation/experiment/local_dataset/.gitkeep
+evaluation/experiment/runs/
+evaluation/experiment/blocked/
+evaluation/experiment/logs/

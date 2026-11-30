@@ -1,0 +1,264 @@
+{
+ "case": "CFReDS Hacking Case - 31 questions from NIST TestAnswers.pdf",
+ "image": "4Dell_Latitude_CPi.E01",
+ "source": "vanilla-bench/data/qa_questions.json",
+ "note": "원본 문항을 모두 유지하고 expected_answer에서 채점 키워드를 기계적으로 도출. true/false 또는 \"None of...\"처럼 확정 문자열이 없는 문항은 unscoreable로 표시하되 분모에는 포함해 두 조건에 동일하게 적용",
+ "items": [
+  {
+   "id": "Q1",
+   "q": "What is the image hash? Does the acquisition and verification hash match?",
+   "answer": "AEE4FCD9301C03B3B054623CA261959A; Yes",
+   "keys": [
+    "aee4fcd9301c03b3b054623ca261959a"
+   ]
+  },
+  {
+   "id": "Q2",
+   "q": "What operating system was used on the computer?",
+   "answer": "Windows XP",
+   "keys": [
+    "windows xp"
+   ]
+  },
+  {
+   "id": "Q3",
+   "q": "When was the install date?",
+   "answer": "08/19/04 05:48:27PM",
+   "keys": [
+    "08/19/04"
+   ]
+  },
+  {
+   "id": "Q4",
+   "q": "What is the timezone settings?",
+   "answer": "Central Daylight Time (-05hrs GMT)",
+   "keys": [
+    "central daylight time"
+   ]
+  },
+  {
+   "id": "Q5",
+   "q": "Who is the registered owner?",
+   "answer": "Greg Schardt",
+   "keys": [
+    "greg schardt"
+   ]
+  },
+  {
+   "id": "Q6",
+   "q": "What is the computer account name?",
+   "answer": "N-1A9ODN6ZXK4LQ",
+   "keys": [
+    "n-1a9odn6zxk4lq"
+   ]
+  },
+  {
+   "id": "Q7",
+   "q": "What is the primary domain name?",
+   "answer": "Evil",
+   "keys": [
+    "evil"
+   ]
+  },
+  {
+   "id": "Q8",
+   "q": "When was the last recorded computer shutdown date/time?",
+   "answer": "08/27/04 10:46:33AM",
+   "keys": [
+    "08/27/04"
+   ]
+  },
+  {
+   "id": "Q9",
+   "q": "How many accounts are recorded (total number)?",
+   "answer": "5",
+   "keys": [
+    "5"
+   ]
+  },
+  {
+   "id": "Q10",
+   "q": "What is the account name of the user who mostly uses the computer?",
+   "answer": "Mr. Evil",
+   "keys": [
+    "mr. evil"
+   ]
+  },
+  {
+   "id": "Q11",
+   "q": "Who was the last user to logon to the computer?",
+   "answer": "Mr. Evil",
+   "keys": [
+    "mr. evil"
+   ]
+  },
+  {
+   "id": "Q12",
+   "q": "A search for the name of 'Greg Schardt' reveals multiple hits. One of these proves that Greg Schardt is Mr. Evil and is ",
+   "answer": "C:\\Program Files\\Look@LAN\\irunin.ini; Look@LAN",
+   "keys": [
+    "c:\\program",
+    "irunin.ini",
+    "program files"
+   ]
+  },
+  {
+   "id": "Q13",
+   "q": "List the network cards used by this computer.",
+   "answer": "Xircom CardBus Ethernet 100 + Modem 56 (Ethernet Interface); Compaq WL110 Wireless LAN PC Card",
+   "keys": [
+    "xircom cardbus ethernet",
+    "ethernet interface",
+    "compaq wl110 wireless lan pc card"
+   ]
+  },
+  {
+   "id": "Q14",
+   "q": "This same file reports the IP address and MAC address of the computer. What are they?",
+   "answer": "192.168.1.111; 0010a4933e09",
+   "keys": [
+    "192.168.1.111"
+   ]
+  },
+  {
+   "id": "Q15",
+   "q": "An internet search for vendor name/model of NIC cards by MAC address can be used to find out which network interface was",
+   "answer": "Xircom",
+   "keys": [
+    "xircom"
+   ]
+  },
+  {
+   "id": "Q16",
+   "q": "Find 6 installed programs that may be used for hacking.",
+   "answer": "Cain & Abel v2.5 beta45; Ethereal; 123 Write All Stored Passwords; Anonymizer; CuteFTP; Look&LAN_1.0; NetStumbler",
+   "keys": [
+    "write all stored passwords anonymizer cuteftp look",
+    "v2",
+    "beta45"
+   ]
+  },
+  {
+   "id": "Q17",
+   "q": "What is the SMTP email address for Mr. Evil?",
+   "answer": "whoknowsme@sbcglobal.net",
+   "keys": [
+    "whoknowsme@sbcglobal.net"
+   ]
+  },
+  {
+   "id": "Q18",
+   "q": "What are the NNTP (news server) settings for Mr. Evil?",
+   "answer": "News.dallas.sbcglobal.net",
+   "keys": [
+    "news.dallas.sbcglobal.net"
+   ]
+  },
+  {
+   "id": "Q19",
+   "q": "What two installed programs show this information?",
+   "answer": "MS Outlook Express; Forte Agent",
+   "keys": [
+    "outlook express forte agent"
+   ]
+  },
+  {
+   "id": "Q20",
+   "q": "List 5 newsgroups that Mr. Evil has subscribed to.",
+   "answer": "Alt.2600.phreakz; Alt.2600; Alt.2600.cardz; Alt.2600codez; Alt.2600.crackz",
+   "keys": [
+    "2600"
+   ]
+  },
+  {
+   "id": "Q21",
+   "q": "A popular IRC (Internet Relay Chat) program called MIRC was installed. What are the user settings that was shown when th",
+   "answer": "user=Mini Me; email=none@of.ya; nick=Mr; anick=mrevilrulez",
+   "keys": [
+    "none@of.ya",
+    "mini me"
+   ]
+  },
+  {
+   "id": "Q22",
+   "q": "This IRC program has the capability to log chat sessions. List 3 IRC channels that the user of this computer accessed.",
+   "answer": "Ushells.undernet.log; Elite.hackers.undernet.log; Mp3xserv.undernet.log",
+   "keys": [
+    "undernet.log"
+   ]
+  },
+  {
+   "id": "Q23",
+   "q": "Ethereal, a popular sniffing program that can be used to intercept wired and wireless internet packets was also found to",
+   "answer": "Interception",
+   "keys": [
+    "interception"
+   ]
+  },
+  {
+   "id": "Q24",
+   "q": "Viewing the file in a text format reveals much information about who and what was intercepted. What type of wireless com",
+   "answer": "Windows CE (Pocket PC)",
+   "keys": [
+    "windows ce",
+    "pocket pc"
+   ]
+  },
+  {
+   "id": "Q25",
+   "q": "What websites was the victim accessing?",
+   "answer": "Mobile.msn.com; MSN (Hotmail) Email",
+   "keys": [
+    "mobile.msn.com msn (hotmail) email"
+   ]
+  },
+  {
+   "id": "Q26",
+   "q": "Search for the main users web based email address. What is it?",
+   "answer": "mrevilrulez@yahoo.com",
+   "keys": [
+    "mrevilrulez@yahoo.com"
+   ]
+  },
+  {
+   "id": "Q27",
+   "q": "Yahoo mail, a popular web based email service, saves copies of the email under what file name?",
+   "answer": "Showletter[1].htm",
+   "keys": [
+    "showletter[1].htm"
+   ]
+  },
+  {
+   "id": "Q28",
+   "q": "How many executable files are in the recycle bin?",
+   "answer": "4",
+   "keys": [
+    "4"
+   ]
+  },
+  {
+   "id": "Q29",
+   "q": "Are these files really deleted?",
+   "answer": "No",
+   "keys": [
+    "no"
+   ]
+  },
+  {
+   "id": "Q30",
+   "q": "How many files are actually reported to be deleted by the file system?",
+   "answer": "3",
+   "keys": [
+    "3"
+   ]
+  },
+  {
+   "id": "Q31",
+   "q": "Perform a Anti-Virus check. Are there any viruses on the computer?",
+   "answer": "Yes",
+   "keys": [
+    "yes"
+   ]
+  }
+ ]
+}
