@@ -1,0 +1,487 @@
+{
+ "case": "CFReDS Data Leakage Case - questions from NIST leakage-answers.pdf (PC image focused)",
+ "image": "cfreds_2015_data_leakage_pc.E01",
+ "source": "vanilla-bench/data/qa_data_leakage.json",
+ "note": "원본 문항을 모두 유지하고 expected_answer에서 채점 키워드를 기계적으로 도출. true/false 또는 \"None of...\"처럼 확정 문자열이 없는 문항은 unscoreable로 표시하되 분모에는 포함해 두 조건에 동일하게 적용",
+ "items": [
+  {
+   "id": "Q1",
+   "q": "What are the hash values (MD5 & SHA-1) of the PC image? Does the acquisition and verification hash match?",
+   "answer": "MD5: A49D1254C873808C58E6F1BCD60B5BDE; SHA-1: AFE5C9AB487BD47A8A9856B1371C2384D44FD785",
+   "keys": [
+    "a49d1254c873808c58e6f1bcd60b5bde",
+    "afe5c9ab487bd47a8a9856b1371c2384d44fd785"
+   ]
+  },
+  {
+   "id": "Q2",
+   "q": "Identify the partition information of the PC image.",
+   "answer": "Two NTFS partitions: Partition 1 (100MB, start sector 2048) and Partition 2 (19.9GB, bootable, start sector 206848)",
+   "keys": [
+    "2048",
+    "206848"
+   ]
+  },
+  {
+   "id": "Q3",
+   "q": "Explain the installed OS information in detail (OS name, version, install date, registered owner).",
+   "answer": "Windows 7 Ultimate, Version 6.1, Build 7601, Registered Owner: informant, System Root: C:\\Windows, Install Date: 2015-03-22 14:34:26 GMT",
+   "keys": [
+    "c:\\windows",
+    "2015-03-22",
+    "14:34:26",
+    "ultimate version",
+    "7601",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q4",
+   "q": "What is the timezone setting?",
+   "answer": "Eastern Time (US & Canada) (UTC-05:00), Daylight Time Bias: +1",
+   "keys": [
+    "-05:00",
+    "eastern time"
+   ]
+  },
+  {
+   "id": "Q5",
+   "q": "What is the computer name?",
+   "answer": "INFORMANT-PC",
+   "keys": [
+    "informant-pc"
+   ]
+  },
+  {
+   "id": "Q6",
+   "q": "List all user accounts in OS except system accounts (Administrator, Guest, systemprofile, LocalService, NetworkService).",
+   "answer": "informant (SID 1000, login count 10), admin11 (SID 1001, login count 2), ITechTeam (SID 1002, login count 0), Temporary (SID 1003, login count 1)",
+   "keys": [
+    "admin11",
+    "1000",
+    "1001",
+    "1002",
+    "1003"
+   ]
+  },
+  {
+   "id": "Q7",
+   "q": "Who was the last user to logon to the PC?",
+   "answer": "informant",
+   "keys": [
+    "informant"
+   ]
+  },
+  {
+   "id": "Q8",
+   "q": "When was the last recorded shutdown date/time?",
+   "answer": "2015-03-25 11:31:05 (Eastern Time + DST)",
+   "keys": [
+    "2015-03-25",
+    "11:31:05",
+    "eastern time",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q9",
+   "q": "Explain the information of network interface(s) with an IP address assigned by DHCP.",
+   "answer": "Intel(R) PRO/1000 MT Network Connection, IP: 10.11.11.129, Subnet: 255.255.255.0, Gateway: 10.11.11.2, DHCP Server: 10.11.11.254",
+   "keys": [
+    "10.11.11.129",
+    "255.255.255.0",
+    "10.11.11.2",
+    "10.11.11.254",
+    "network connection ip",
+    "1000"
+   ]
+  },
+  {
+   "id": "Q10",
+   "q": "What applications were installed by the suspect after installing OS?",
+   "answer": "Microsoft Office Professional Plus 2013 (2015-03-22), Google Chrome (2015-03-22), Google Update Helper, Apple Application Support, Bonjour, Apple Software Update, Google Drive (2015-03-23), .NET Framework 4, Eraser 6.2.2962 (2015-03-25)",
+   "keys": [
+    "2015-03-22",
+    "2015-03-23",
+    "2015-03-25",
+    "microsoft office professional plus",
+    "google chrome",
+    "google update helper apple application support bonjour apple software update google drive"
+   ]
+  },
+  {
+   "id": "Q11",
+   "q": "List application execution logs (executable path, execution time, execution count).",
+   "answer": "Multiple executables including IE11 installer, googledrivesync.exe, icloudsetup.exe, EXCEL.EXE, POWERPNT.EXE, CHROME.EXE (71 times), OUTLOOK.EXE, Eraser.exe, CCLEANER64.EXE, WINWORD.EXE, xpsrchvw.exe from Prefetch, UserAssist, Shimcache sources",
+   "keys": [
+    "googledrivesync.exe",
+    "icloudsetup.exe",
+    "eraser.exe",
+    "xpsrchvw.exe",
+    "prefetch userassist shimcache"
+   ]
+  },
+  {
+   "id": "Q12",
+   "q": "List all traces about the system on/off and the user logon/logoff (between 09:00 and 18:00 in local timezone).",
+   "answer": "Multiple events from 2015-03-22 to 2015-03-25 including Starting up (4608), Logon (4624), Logoff (4647), Shutdown (1100) events",
+   "keys": [
+    "2015-03-22",
+    "2015-03-25",
+    "2015",
+    "4608",
+    "4624",
+    "4647"
+   ]
+  },
+  {
+   "id": "Q13",
+   "q": "What web browsers were used?",
+   "answer": "Microsoft Internet Explorer v11.0.9600.17691 (updated from IE 9 or lower) and Google Chrome v41.0.2272.101",
+   "keys": [
+    "microsoft internet explorer",
+    "google chrome",
+    "v11",
+    "v41",
+    "9600",
+    "17691"
+   ]
+  },
+  {
+   "id": "Q14",
+   "q": "Identify directory/file paths related to the web browser history.",
+   "answer": "IE: C:\\Users\\informant\\AppData\\Local\\Microsoft\\Windows\\History, Temporary Internet Files, Cookies; IE11: WebCacheV01.dat; Chrome: C:\\Users\\informant\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History, Cookies, Cache",
+   "keys": [
+    "c:\\users\\informant\\appdata\\local\\microsoft\\windows\\history",
+    "c:\\users\\informant\\appdata\\local\\google\\chrome\\user",
+    "webcachev01.dat",
+    "history temporary internet files cookies webcachev01.dat",
+    "user data",
+    "history cookies cache"
+   ]
+  },
+  {
+   "id": "Q15",
+   "q": "What websites were the suspect accessing? (Timestamp, URL...)",
+   "answer": "Multiple sites including google.com, bing.com, data leakage research sites (SANS, FBI IPR), digital forensics resources, anti-forensics tools sites, eraser.heidi.ie, piriform.com/ccleaner, apple.com/icloud, drive.google.com",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q16",
+   "q": "List all search keywords using web browsers (Timestamp, URL, keyword).",
+   "answer": "Keywords include: data leakage method, leaking confidential information, information leakage cases, intellectual property theft, how to leak a secret, DLP DRM, e-mail investigation, digital forensics, how to delete data, anti-forensics, system cleaner, eraser, ccleaner, apple icloud, google drive, a",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q17",
+   "q": "List all user keywords at the search bar in Windows Explorer.",
+   "answer": "secret (searched at 2015-03-23 14:40:17)",
+   "keys": [
+    "2015-03-23",
+    "14:40:17",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q18",
+   "q": "What application was used for e-mail communication?",
+   "answer": "Microsoft Outlook 2013",
+   "keys": [
+    "microsoft outlook",
+    "2013"
+   ]
+  },
+  {
+   "id": "Q19",
+   "q": "Where is the e-mail file located?",
+   "answer": "C:\\Users\\informant\\AppData\\Local\\Microsoft\\Office\\iaman.informant@nist.gov.ost",
+   "keys": [
+    "c:\\users\\informant\\appdata\\local\\microsoft\\office\\iaman.informant@nist.gov.ost",
+    "iaman.informant@nist.gov.ost",
+    "gov.ost"
+   ]
+  },
+  {
+   "id": "Q20",
+   "q": "What was the e-mail account used by the suspect?",
+   "answer": "iaman.informant@nist.gov",
+   "keys": [
+    "iaman.informant@nist.gov"
+   ]
+  },
+  {
+   "id": "Q21",
+   "q": "List all e-mails of the suspect. If possible, identify deleted e-mails.",
+   "answer": "Communications between iaman.informant@nist.gov and spy.conspirator@nist.gov. Subjects: Hello laman, Good job buddy, Important request, It's me (with Google Drive links), Last request, Watch out, Done. Deleted emails recovered from unused area of OST file.",
+   "keys": [
+    "iaman.informant@nist.gov",
+    "spy.conspirator@nist.gov",
+    "google drive"
+   ]
+  },
+  {
+   "id": "Q22",
+   "q": "List external storage devices attached to PC.",
+   "answer": "Two SanDisk Cruzer Fit USB Devices: (1) Serial 4C530012450531101593, first connected 2015-03-23 14:31:10; (2) Volume IAMAN $_@, Serial 4C530012550531106501, first connected 2015-03-24 09:58:32",
+   "keys": [
+    "2015-03-23",
+    "2015-03-24",
+    "4c530012450531101593",
+    "4c530012550531106501",
+    "14:31:10",
+    "09:58:32"
+   ]
+  },
+  {
+   "id": "Q23",
+   "q": "Identify all traces related to renaming of files in Windows Desktop (2015-03-23 to 2015-03-24).",
+   "answer": "Multiple files renamed from secret_project names to innocuous names: detailed_proposal.docx->landscape.png, design_concept.ppt->space_and_earth.mp4, pricing_decision.xlsx->happy_holiday.jpg, final_meeting.pptx->do_u_wanna_build_a_snow_man.mp3, and more",
+   "keys": [
+    "detailed_proposal.docx",
+    "landscape.png",
+    "design_concept.ppt",
+    "space_and_earth.mp4",
+    "pricing_decision.xlsx",
+    "happy_holiday.jpg"
+   ]
+  },
+  {
+   "id": "Q24",
+   "q": "What is the IP address of the company's shared network drive?",
+   "answer": "10.11.11.128",
+   "keys": [
+    "10.11.11.128"
+   ]
+  },
+  {
+   "id": "Q27",
+   "q": "List all directories that were traversed in the company's network drive.",
+   "answer": "\\\\10.11.11.128\\secured_drive\\Common Data, Past Projects, Secret Project Data (and subdirectories: design, pricing decision, final, technical review, proposal, progress). V:\\ mapped to \\\\10.11.11.128",
+   "keys": [
+    "\\\\10.11.11.128\\secured_drive\\common",
+    "10.11.11.128",
+    "common data past projects secret project data"
+   ]
+  },
+  {
+   "id": "Q28",
+   "q": "List all files that were opened in the company's network drive.",
+   "answer": "(secret_project)_pricing_decision.xlsx and [secret_project]_final_meeting.pptx were opened from the network drive",
+   "keys": [
+    "secret_project)_pricing_decision.xlsx",
+    "secret_project]_final_meeting.pptx"
+   ]
+  },
+  {
+   "id": "Q29",
+   "q": "Find traces related to cloud services on PC.",
+   "answer": "Google Drive: installed at \\Program Files (x86)\\Google\\Drive, user data at AppData\\Google\\Drive\\user_default (sync_config.db deleted, snapshot.db deleted, sync_log.log). Apple iCloud: installer downloaded.",
+   "keys": [
+    "sync_config.db",
+    "snapshot.db",
+    "sync_log.log",
+    "program files",
+    "x86"
+   ]
+  },
+  {
+   "id": "Q30",
+   "q": "What files were deleted from Google Drive?",
+   "answer": "happy_holiday.jpg (modified 2015-01-30 11:49:20, deleted 2015-03-23 16:42:17) and do_u_wanna_build_a_snow_man.mp3 (modified 2015-01-29 15:35:14, deleted 2015-03-23 16:42:17)",
+   "keys": [
+    "2015-01-30",
+    "2015-03-23",
+    "2015-01-29",
+    "happy_holiday.jpg",
+    "do_u_wanna_build_a_snow_man.mp3",
+    "11:49:20"
+   ]
+  },
+  {
+   "id": "Q31",
+   "q": "Identify account information for synchronizing Google Drive.",
+   "answer": "iaman.informant.personal@gmail.com (logon at 2015-03-23 16:05:32)",
+   "keys": [
+    "iaman.informant.personal@gmail.com",
+    "2015-03-23",
+    "16:05:32",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q32",
+   "q": "What method (or software) was used for burning CD-R?",
+   "answer": "Windows default CD/DVD burning feature (no 3rd party application). Both Burning Type 1 (Like a USB flash drive) and Type 2 (With a CD/DVD player - Mastered) were used.",
+   "keys": [
+    "both burning type"
+   ]
+  },
+  {
+   "id": "Q33",
+   "q": "When did the suspect burn CD-R?",
+   "answer": "Multiple burns on 2015-03-24: at 15:47:47, 15:56:01, 16:24:19, 16:41:21 (Type 2 Mastered), and 16:53:17-16:58 (Type 1 USB flash drive format)",
+   "keys": [
+    "2015-03-24",
+    "15:47:47",
+    "15:56:01",
+    "16:24:19",
+    "16:41:21",
+    "-16:58"
+   ]
+  },
+  {
+   "id": "Q34",
+   "q": "What files were copied from PC to CD-R?",
+   "answer": "Burn\\de: winter_storm.amr, winter_whether_advisory.zip; Burn\\pd: my_favorite_cars.db, my_favorite_movies.7z, new_years_day.jpg, super_bowl.avi; Burn\\prog: my_friends.svg, my_smartphone.png, new_year_calendar.one; Burn\\prop: a_gift_from_you.gif, landscape.png; Burn\\tr: diary_#1d-3p.txt files; Burn: P",
+   "keys": [
+    "winter_storm.amr",
+    "winter_whether_advisory.zip",
+    "my_favorite_cars.db",
+    "my_favorite_movies.7z",
+    "new_years_day.jpg",
+    "super_bowl.avi"
+   ]
+  },
+  {
+   "id": "Q36",
+   "q": "Identify all timestamps related to a resignation file in Windows Desktop.",
+   "answer": "Resignation_Letter_(Iaman_Informant).docx: NTFS File Created 2015-03-24 14:48:40, Modified 2015-03-24 14:59:30, OOXML Created 2015-03-24 14:32:00, Modified 2015-03-24 14:59:00",
+   "keys": [
+    "2015-03-24",
+    "resignation_letter_(iaman_informant).docx",
+    "14:48:40",
+    "14:59:30",
+    "14:32:00",
+    "14:59:00"
+   ]
+  },
+  {
+   "id": "Q37",
+   "q": "How and when did the suspect print a resignation file?",
+   "answer": "Printed to XPS format at 2015-03-25 11:28:34, saved as \\Users\\informant\\Desktop\\Resignation_Letter_(Iaman_Informant).xps",
+   "keys": [
+    "2015-03-25",
+    "resignation_letter_(iaman_informant).xps",
+    "11:28:34",
+    "xps",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q38",
+   "q": "Where are Thumbcache files located?",
+   "answer": "\\Users\\informant\\AppData\\Local\\Microsoft\\Windows\\Explorer\\thumbcache_32.db, thumbcache_64.db, thumbcache_256.db, thumbcache_idx.db",
+   "keys": [
+    "thumbcache_32.db",
+    "thumbcache_64.db",
+    "thumbcache_256.db",
+    "thumbcache_idx.db",
+    "thumbcache_32",
+    "thumbcache_64"
+   ]
+  },
+  {
+   "id": "Q39",
+   "q": "Identify traces related to confidential files stored in Thumbcache (256 only).",
+   "answer": "Thumbnail images of Secret Project PowerPoint files: final_meeting.pptx, revised_points.ppt, detailed_design.pptx, technical_review_#1-3 files",
+   "keys": [
+    "final_meeting.pptx",
+    "revised_points.ppt",
+    "detailed_design.pptx",
+    "secret project powerpoint"
+   ]
+  },
+  {
+   "id": "Q40",
+   "q": "Where are Sticky Note files located?",
+   "answer": "\\Users\\informant\\AppData\\Roaming\\Microsoft\\Sticky Notes\\StickyNotes.snt",
+   "keys": [
+    "stickynotes.snt",
+    "sticky notes"
+   ]
+  },
+  {
+   "id": "Q41",
+   "q": "Identify notes stored in the Sticky Note file.",
+   "answer": "Content: 'Tomorrow... Everything will be OK...' (File Modified: 2015-03-24 14:31:59)",
+   "keys": [
+    "2015-03-24",
+    "14:31:59",
+    "file modified",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q42",
+   "q": "Was the Windows Search and Indexing function enabled? What is the file path of the Windows Search index database?",
+   "answer": "Enabled; C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb",
+   "keys": [
+    "c:\\programdata\\microsoft\\search\\data\\applications\\windows\\windows.edb",
+    "windows.edb"
+   ]
+  },
+  {
+   "id": "Q43",
+   "q": "What kinds of data were stored in the Windows Search database?",
+   "answer": "Internet Explorer History, Microsoft Outlook, Files in %UserProfile% (excluding AppData), Start Menu, Sticky Note",
+   "keys": [
+    "internet explorer history microsoft outlook files",
+    "start menu sticky note"
+   ]
+  },
+  {
+   "id": "Q46",
+   "q": "List files and directories related to Windows Desktop stored in Windows Search database.",
+   "answer": "Multiple Secret Project Data files including design, proposal, pricing decision, final, progress, technical review subdirectories and files. Also Desktop\\temp with various jpg files and IE11 installer. Resignation_Letter_(Iaman_Informant).docx.",
+   "keys": [
+    "resignation_letter_(iaman_informant).docx",
+    "multiple secret project data",
+    "also desktop"
+   ]
+  },
+  {
+   "id": "Q47",
+   "q": "Where are Volume Shadow Copies stored? When were they created?",
+   "answer": "In \\System Volume Information\\ directory. Created: 2015-03-25 10:57:27 AM (Eastern Time). Size: 320 MB.",
+   "keys": [
+    "2015-03-25",
+    "10:57:27",
+    "system volume information",
+    "eastern time",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q50",
+   "q": "Why can't we find Outlook's e-mail data in Volume Shadow Copy?",
+   "answer": "Outlook OST files were excluded by snapshot configuration: HKLM\\System\\CurrentControlSet\\Control\\BackupRestore\\FilesNotToSnapshot\\OutlookOST",
+   "keys": [
+    "hklm\\system\\currentcontrolset\\control\\backuprestore\\filesnottosnapshot\\outlookost",
+    "outlook ost"
+   ]
+  },
+  {
+   "id": "Q51",
+   "q": "Examine Recycle Bin data in PC.",
+   "answer": "Multiple deleted items from AppData\\Local\\Microsoft\\Windows\\Burn subdirectories (prop, prog, pd, tr) at 2015-03-24 15:51:47, and image files (Hydrangeas, Jellyfish, Tulips, Penguins, Desert, Koala, Lighthouse, Chrysanthemum) at 16:11:42, plus IE11 installer and desktop.ini",
+   "keys": [
+    "2015-03-24",
+    "desktop.ini",
+    "15:51:47",
+    "hydrangeas jellyfish tulips penguins desert koala lighthouse",
+    "2015"
+   ]
+  },
+  {
+   "id": "Q52",
+   "q": "What actions were performed for anti-forensics on PC at the last day 2015-03-25?",
+   "answer": "Searched and downloaded anti-forensic tools (Eraser 6.2.0.2962, CCleaner). Installed and ran Eraser to wipe files in Desktop\\Temp. Shift+Delete'd installer files. Ran CCleaner. Uninstalled CCleaner. Disconnected Google Drive account. Deleted emails in Outlook.",
+   "keys": [
+    "ran ccleaner. uninstalled ccleaner. disconnected google drive",
+    "2962"
+   ]
+  }
+ ]
+}

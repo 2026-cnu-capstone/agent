@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+.run.pid
+STOP
+mcp-servers/

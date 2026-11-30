@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import os
+
 import structlog
 
 from llm_provider.base import BaseLLMProvider
@@ -12,9 +14,20 @@ from prompts.report import (
     build_dfxml_prompt,
     build_report_prompt,
     build_summary_prompt,
+    collect_evidence,
 )
 
 logger = structlog.get_logger()
+
+PRESERVE_EVIDENCE = os.getenv("PRESERVE_EVIDENCE", "0") == "1"
+
+SKIP_REPORT_SUMMARY = os.getenv("REPORT_SUMMARY", "1") == "0"
+"""참이면 요약 단계를 건너뛰어 보고서 생성이 원래 단계 결과를 직접 받음"""
+"""요약 단계에서 탈락한 출처 식별자를 보고서에 직접 전달할지 여부
+
+기본값은 꺼짐이다. 8월에 측정한 셀과 동일한 조건을 유지해야 하는 실행에서는
+켜지 않으며, 개선 효과를 측정할 때만 켠다
+"""
 
 
 class ReportState:
@@ -37,6 +50,9 @@ async def summary_node(
         llm: LLM 프로바이더
     """
     task_results = state.get("task_results", [])
+    if SKIP_REPORT_SUMMARY:
+        logger.info("summary_skipped")
+        return {"summary": ""}
 
     response = await llm.chat(
         messages=[{"role": "user", "content": "분석 결과를 요약해주세요."}],
@@ -67,15 +83,21 @@ async def report_node(
     strategy = state.get("strategy", "")
     summary = state.get("summary", "")
 
+    original_results = state.get("task_results", [])
     if summary:
         task_results = [{"task_id": "summary", "agent_name": "summary", "status": "success", "output": summary}]
     else:
-        task_results = state.get("task_results", [])
+        task_results = original_results
+
+    evidence: list[str] | None = None
+    if PRESERVE_EVIDENCE:
+        evidence = collect_evidence(original_results)
+        logger.info("evidence_collected", count=len(evidence))
 
     response = await llm.chat(
         messages=[{"role": "user", "content": "분석 보고서를 작성해주세요."}],
         tools=None,
-        system=build_report_prompt(case_description, strategy, task_results),
+        system=build_report_prompt(case_description, strategy, task_results, evidence),
     )
     report = response.content if isinstance(response.content, str) else ""
     logger.info("report_generated", length=len(report))

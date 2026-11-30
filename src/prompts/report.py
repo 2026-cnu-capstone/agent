@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+
 
 def _format_step_results(step_results: list[dict]) -> str:
     """분석 결과를 프롬프트용 텍스트로 포맷팅
@@ -52,10 +54,57 @@ def build_summary_prompt(step_results: list[dict]) -> str:
 - 불확실한 사항은 '추정' 또는 '가능성'으로 명시"""
 
 
+EVIDENCE_PATTERNS = (
+    r"[A-Za-z]:[\\/][^\s,;)\]]+",
+    r"/c:/[^\s,;)\]]+",
+    r"HK(LM|CU|U|CR|CC)\\[^\s,;)\]]+",
+    r"\b\w+\.(ini|log|dbx|dat|exe|pf|evt|evtx|htm|txt|lnk|reg)\b",
+    r"이벤트\s*ID\s*\d+",
+)
+"""출처 식별자로 인정하는 표기
+
+포렌식 보고서에서 주장을 뒷받침하려면 파일 경로, 레지스트리 키,
+이벤트 ID 중 하나가 함께 제시되어야 한다
+"""
+
+EVIDENCE_LIMIT = 120
+"""보고서 프롬프트에 전달할 출처 식별자 상한"""
+
+
+def collect_evidence(step_results: list[dict]) -> list[str]:
+    """단계 결과에서 출처 식별자 수집
+
+    요약을 거치면서 탈락하는 경로와 레지스트리 키를 보고서 단계까지
+    직접 전달하기 위해, 원본 단계 출력에서 식별자만 추출한다
+
+    Args:
+        step_results: 각 분석 단계 결과 목록
+
+    Returns:
+        중복을 제거한 출처 식별자 목록
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+    for result in step_results:
+        output = str(result.get("output") or "")
+        for pattern in EVIDENCE_PATTERNS:
+            for match in re.finditer(pattern, output, re.IGNORECASE):
+                token = match.group(0).strip().rstrip(".,)]}\"'")
+                lowered = token.lower()
+                if len(token) < 5 or lowered in seen:
+                    continue
+                seen.add(lowered)
+                found.append(token)
+                if len(found) >= EVIDENCE_LIMIT:
+                    return found
+    return found
+
+
 def build_report_prompt(
     case_description: str,
     strategy: str,
     step_results: list[dict],
+    evidence: list[str] | None = None,
 ) -> str:
     """포렌식 분석 보고서 생성용 시스템 프롬프트
 
@@ -63,8 +112,19 @@ def build_report_prompt(
         case_description: 사용자가 입력한 사건 개요
         strategy: 확정된 분석 전략 텍스트
         step_results: 각 분석 단계 결과 목록
+        evidence: 원본 단계 출력에서 수집한 출처 식별자 목록
     """
     results_text = _format_step_results(step_results)
+    evidence_block = ""
+    if evidence:
+        listed = "\n".join(f"- {token}" for token in evidence)
+        evidence_block = f"""
+
+## 확보된 출처 식별자
+아래는 분석 단계에서 실제로 확인된 파일 경로, 레지스트리 키, 이벤트 식별자이다.
+각 발견사항을 기술할 때 해당 근거를 이 목록에서 찾아 함께 표기하라.
+
+{listed}"""
     return f"""당신은 디지털 포렌식 분석 전문가입니다.
 아래 정보를 바탕으로 공식 포렌식 분석 보고서를 작성하세요.
 
@@ -75,7 +135,7 @@ def build_report_prompt(
 {strategy}
 
 ## 분석 결과
-{results_text}
+{results_text}{evidence_block}
 
 ## 보고서 작성 지침
 - 실제로 발견된 증거와 사실만 기술
@@ -83,6 +143,7 @@ def build_report_prompt(
 - JSON 원시 데이터가 있으면 핵심만 추출하여 자연어로 서술
 - 발견사항이 적더라도 발견된 내용을 깊이 있게 분석
 - 법적 증거 능력이 유지되도록 객관적 사실과 추론을 명확히 구분
+- 각 발견사항에는 근거가 된 파일 경로나 레지스트리 키를 함께 표기
 
 ## 보고서 형식
 1. 사건 개요 요약

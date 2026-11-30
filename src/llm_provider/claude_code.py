@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import uuid
 from typing import Any
@@ -57,8 +58,89 @@ TOOL_PROTOCOL_TEMPLATE = """
 """
 
 
+LIMIT_MARKERS = (
+    "spend limit",
+    "session limit",
+    "usage limit",
+    "rate limit",
+    "quota",
+    "credit balance",
+    "hit your",
+)
+"""CLI가 한도 소진을 알릴 때 쓰는 문구
+
+재시도로 풀리지 않는 조건이므로 일반 오류와 구분해 즉시 중단하는 근거로 삼음.
+한도 종류마다 문구가 달라(월 지출/세션/사용량) 개별 표현을 모두 열거하고,
+새로운 변형까지 걸러내기 위해 공통 접두 문구 `hit your`도 포함한다
+"""
+
+
+_RETRY_STATS: dict[str, float] = {"retries": 0.0, "wait_sec": 0.0, "timeouts": 0.0}
+"""프로세스 전역 재시도 누계
+
+wall-clock에는 재시도 대기가 섞여 들어가므로, 순수 작업 시간을 뽑으려면
+대기 시간을 따로 알아야 한다. 프로바이더 인스턴스가 여럿이라 모듈 수준에 둔다
+"""
+
+
+def reset_retry_stats() -> None:
+    """재시도 누계 초기화"""
+    for key in _RETRY_STATS:
+        _RETRY_STATS[key] = 0.0
+
+
+def get_retry_stats() -> dict[str, float]:
+    """재시도 누계 조회
+
+    Returns:
+        재시도 횟수·누적 대기 초·타임아웃 횟수
+    """
+    return dict(_RETRY_STATS)
+
+
+def is_limit_message(text: str) -> bool:
+    """오류 문구가 한도 소진에 해당하는지 판별
+
+    Args:
+        text: 오류 메시지
+
+    Returns:
+        한도 소진이면 True
+    """
+    lowered = text.lower()
+    return any(marker in lowered for marker in LIMIT_MARKERS)
+
+
 class ClaudeCodeError(Exception):
     """Claude Code CLI 실행 실패"""
+
+
+class ClaudeCodeLimitError(ClaudeCodeError):
+    """사용 한도 소진으로 CLI 호출 불가
+
+    재시도나 다음 단계 진행으로 회복되지 않으므로, 실행을 즉시 중단해
+    부분 결과가 정상 완료로 오인되지 않게 하는 신호
+    """
+
+
+SUBSCRIPTION_BLOCKED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+"""claude CLI가 구독 로그인보다 우선 적용하는 API 키 인증 변수
+
+에이전트 서버는 .env를 프로세스 환경에 적재하므로 그대로 물려주면 CLI가
+구독 대신 API 키(크레딧)로 호출함
+"""
+
+
+def _subscription_env() -> dict[str, str]:
+    """claude CLI 하위 프로세스용 환경 변수 구성
+
+    API 키 인증 변수를 제거해 헤드리스 호출이 로컬 Claude Code 구독 인증을
+    사용하도록 함
+
+    Returns:
+        API 키 인증 변수를 뺀 현재 프로세스 환경 사본
+    """
+    return {k: v for k, v in os.environ.items() if k not in SUBSCRIPTION_BLOCKED_ENV}
 
 
 class ClaudeCodeProvider(BaseLLMProvider):
@@ -147,11 +229,18 @@ class ClaudeCodeProvider(BaseLLMProvider):
         for attempt in range(LLM_MAX_RETRIES):
             try:
                 return await self._invoke_once(args, prompt)
+            except ClaudeCodeLimitError:
+                logger.error("claude_code_limit_reached", attempt=attempt + 1)
+                raise
             except ClaudeCodeError as exc:
                 last_error = str(exc)
                 if attempt == LLM_MAX_RETRIES - 1:
                     raise
                 wait = LLM_INITIAL_BACKOFF * (2**attempt)
+                _RETRY_STATS["retries"] += 1
+                _RETRY_STATS["wait_sec"] += wait
+                if "타임아웃" in last_error:
+                    _RETRY_STATS["timeouts"] += 1
                 logger.warning(
                     "claude_code_retry",
                     attempt=attempt + 1,
@@ -180,6 +269,7 @@ class ClaudeCodeProvider(BaseLLMProvider):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_subscription_env(),
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -194,10 +284,11 @@ class ClaudeCodeProvider(BaseLLMProvider):
             ) from exc
 
         if process.returncode != 0:
-            raise ClaudeCodeError(
-                f"claude CLI 종료 코드 {process.returncode}: "
-                f"{stderr.decode(errors='replace')[:500]}"
-            )
+            detail = _failure_detail(stdout, stderr)
+            message = f"claude CLI 종료 코드 {process.returncode}: {detail}"
+            if is_limit_message(detail):
+                raise ClaudeCodeLimitError(message)
+            raise ClaudeCodeError(message)
 
         try:
             payload = json.loads(stdout.decode(errors="replace"))
@@ -342,31 +433,54 @@ def _render_content(content: Any, tool_names: dict[str, str]) -> str:
     if not isinstance(content, list):
         return "" if content is None else str(content)
 
+    # 지난 턴의 도구 호출은 규약 JSON 그대로 되살린다. 모델은 트랜스크립트에 보이는
+    # 자기 발화 형식을 이어 쓰므로, 여기서 다른 표기를 쓰면 규약을 어기도록 유도한다
     parts: list[str] = []
+    pending_calls: list[dict[str, Any]] = []
+
+    def flush_calls() -> None:
+        """모아둔 도구 호출을 규약 JSON 한 덩어리로 배출"""
+        if not pending_calls:
+            return
+        parts.append(
+            json.dumps(
+                {"action": "call", "calls": list(pending_calls)},
+                ensure_ascii=False,
+            )
+        )
+        pending_calls.clear()
+
     for block in content:
         if not isinstance(block, dict):
+            flush_calls()
             parts.append(str(block))
             continue
 
         block_type = block.get("type")
         if block_type == "text":
+            flush_calls()
             parts.append(str(block.get("text", "")))
         elif block_type == "tool_use":
             name = str(block.get("name", "unknown"))
             block_id = str(block.get("id", ""))
             if block_id:
                 tool_names[block_id] = name
-            arguments = json.dumps(block.get("input") or {}, ensure_ascii=False)
-            parts.append(f"→ 도구 호출: {name}({arguments})")
+            pending_calls.append(
+                {"name": name, "arguments": block.get("input") or {}}
+            )
+            continue
         elif block_type == "tool_result":
+            flush_calls()
             call_id = str(block.get("tool_use_id", ""))
             name = tool_names.get(call_id, call_id or "unknown")
             status = " (오류)" if block.get("is_error") else ""
             body = _render_result_content(block.get("content"))
             parts.append(f"← 도구 결과{status} [{name}]:\n{body}")
         else:
+            flush_calls()
             parts.append(json.dumps(block, ensure_ascii=False))
 
+    flush_calls()
     return "\n".join(part for part in parts if part)
 
 
@@ -438,6 +552,17 @@ def _parse_cli_payload(
     if answer:
         return LLMResponse(content=answer, stop_reason=stop_reason, usage=usage)
 
+    narrated = _extract_narrated_calls(text)
+    if narrated:
+        logger.warning(
+            "claude_code_narrated_calls_recovered",
+            count=len(narrated),
+            names=[call.name for call in narrated][:5],
+        )
+        return LLMResponse(
+            content="", tool_calls=narrated, stop_reason="tool_use", usage=usage
+        )
+
     logger.warning(
         "claude_code_protocol_unmatched",
         had_json=protocol is not None,
@@ -445,6 +570,92 @@ def _parse_cli_payload(
         preview=text[:400],
     )
     return LLMResponse(content=text, stop_reason=stop_reason, usage=usage)
+
+
+def _failure_detail(stdout: bytes, stderr: bytes) -> str:
+    """CLI 비정상 종료 사유를 사람이 읽을 수 있게 정리
+
+    CLI는 API 오류나 한도 초과를 stderr가 아니라 stdout JSON으로 알리므로,
+    stderr만 보면 사유가 빈 문자열로 남아 원인을 특정할 수 없음
+
+    Args:
+        stdout: CLI 표준 출력
+        stderr: CLI 표준 오류
+
+    Returns:
+        진단에 쓸 수 있는 사유 문자열
+    """
+    error_text = stderr.decode(errors="replace").strip()
+    output_text = stdout.decode(errors="replace").strip()
+
+    if output_text:
+        try:
+            payload = json.loads(output_text)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            for key in ("error", "result", "message", "api_error_status"):
+                value = payload.get(key)
+                if isinstance(value, str) and value.strip():
+                    detail = value.strip()[:400]
+                    return f"{error_text} | stdout: {detail}" if error_text else detail
+
+    if error_text:
+        return error_text[:500]
+    return f"stdout: {output_text[:400]}" if output_text else "(출력 없음)"
+
+
+NARRATED_CALL_PREFIX = "→ 도구 호출: "
+"""이전 턴의 도구 호출을 트랜스크립트에 표기할 때 쓰는 접두사
+
+모델이 규약 대신 이 표기를 그대로 흉내 내는 경우가 있어 복구 대상으로 삼음
+"""
+
+
+def _extract_narrated_calls(text: str) -> list[ToolCall]:
+    """트랜스크립트 표기를 흉내 낸 응답에서 도구 호출 복구
+
+    `_render_content`가 지난 턴의 호출을 `→ 도구 호출: name({...})`로 직렬화하는데,
+    모델이 규약 JSON 대신 그 표기를 이어 쓰는 일이 있다. 이때 호출을 버리면
+    해당 단계가 통째로 실패하므로 표기를 되읽어 살림
+
+    Args:
+        text: CLI가 반환한 원문
+
+    Returns:
+        복구한 도구 호출 목록
+    """
+    calls: list[ToolCall] = []
+    decoder = json.JSONDecoder()
+    cursor = 0
+
+    while True:
+        start = text.find(NARRATED_CALL_PREFIX, cursor)
+        if start == -1:
+            break
+        head = start + len(NARRATED_CALL_PREFIX)
+        paren = text.find("(", head)
+        cursor = head
+        if paren == -1:
+            continue
+
+        name = text[head:paren].strip()
+        if not name:
+            continue
+
+        try:
+            arguments, offset = decoder.raw_decode(text, paren + 1)
+        except ValueError:
+            continue
+        if not isinstance(arguments, dict):
+            continue
+
+        calls.append(
+            ToolCall(id=f"narrated_{len(calls)}", name=name, arguments=arguments)
+        )
+        cursor = offset
+
+    return calls
 
 
 CALL_LIST_KEYS = ("calls", "tool_calls", "tools", "actions")
@@ -594,8 +805,10 @@ def _extract_json_object(text: str) -> dict[str, Any] | None:
             depth -= 1
             if depth == 0:
                 candidate = stripped[start : index + 1]
+                # 최종 답변은 마크다운 표·목록을 담아 실제 줄바꿈이 섞이는데,
+                # 엄격 모드는 문자열 안의 제어문자를 거부해 답변 전체를 잃는다
                 try:
-                    parsed = json.loads(candidate)
+                    parsed = json.loads(candidate, strict=False)
                 except json.JSONDecodeError:
                     return None
                 return parsed if isinstance(parsed, dict) else None

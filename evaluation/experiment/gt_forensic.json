@@ -1,0 +1,199 @@
+{
+ "case": "NIST CFReDS DFIR_AB Forensics Image Test image - Q1~Q25. expected_answer는 정답 선택지 또는 True/False. evidence_hint는 채점 시 참고할 근거 아티팩트.",
+ "image": "",
+ "source": "vanilla-bench/data/qa_forensic_image.json",
+ "note": "원본 문항을 모두 유지하고 expected_answer에서 채점 키워드를 기계적으로 도출. true/false 또는 \"None of...\"처럼 확정 문자열이 없는 문항은 unscoreable로 표시하되 분모에는 포함해 두 조건에 동일하게 적용",
+ "items": [
+  {
+   "id": "Q1",
+   "q": "What is the destination time zone offset in from UTC for the following email received by Jimmy Wilson \"447018D5-00000006",
+   "answer": "-08:00",
+   "keys": [
+    "-08:00"
+   ]
+  },
+  {
+   "id": "Q2",
+   "q": "What is the total capacity in bytes (decimal) of the partition labeled \"J. Wilson\" found in the System.vhd file?",
+   "answer": "681,574,400",
+   "keys": [
+    "681 574 400"
+   ]
+  },
+  {
+   "id": "Q3",
+   "q": "What was the date and time the following email received by Jimmy Wilson \"447018D5-00000006.eml\" was originally sent?",
+   "answer": "Sun, 16 February 2014 12:55:09 -05:00",
+   "keys": [
+    "12:55:09",
+    "-05:00",
+    "2014"
+   ]
+  },
+  {
+   "id": "Q4",
+   "q": "The physical disk contains a Virtual Hard Drive which is greater than 10MB in size, the full name of the file is: system",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q4b",
+   "q": "The disk GUID (in hex) of the physical disk is: 6FAE8D386C441743AE3298C4BDE04830",
+   "answer": "false",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q5",
+   "q": "What is the cluster size in bytes within the second partition of the physical disk?",
+   "answer": "4,096",
+   "keys": [
+    "4 096"
+   ]
+  },
+  {
+   "id": "Q6",
+   "q": "On February 20, 2014 @ 17:02:35 UTC -00:00, what was the system up time in seconds is: 9,634",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q7",
+   "q": "The MD5 hash value of the pdf.pdf file is: C1F95108A34228535A9262085E784D7C3E27FC68",
+   "answer": "false",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q8",
+   "q": "The user account Jimmy Wilson has his logon password enabled and the password hint is safeone.",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q9",
+   "q": "What is the partitioning format (Schema) of the physical disk?",
+   "answer": "GPT",
+   "keys": [
+    "gpt"
+   ]
+  },
+  {
+   "id": "Q10",
+   "q": "The final destination IP Address for the following email received by Jimmy Wilson \"447018D5-00000006.eml\" is: 10.221.48.",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q11",
+   "q": "The 2nd partitions unique GUID (in hex) of the physical disk is: 423FDC8AA701EE46AF5A70C06738E819",
+   "answer": "false",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q12",
+   "q": "What is the logical size in bytes (decimal) of the pdf.pdf file?",
+   "answer": "433,994",
+   "keys": [
+    "433 994"
+   ]
+  },
+  {
+   "id": "Q13",
+   "q": "The User account BillyBob sent the following files to the $recyclebin: New Price List.txt and New Price List Encoded.",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q14",
+   "q": "What is the logical file size in bytes (decimal) of the PLEAS.txt file?",
+   "answer": "122,336",
+   "keys": [
+    "122 336"
+   ]
+  },
+  {
+   "id": "Q15",
+   "q": "Provide the full name of the User that has the RID number 0x3EB:",
+   "answer": "Joe T. Nameless",
+   "keys": [
+    "joe t. nameless"
+   ]
+  },
+  {
+   "id": "Q16",
+   "q": "When was the last log-in date and time for the User \"Jimmy Wilson\"?",
+   "answer": "None of these times are correct",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q17",
+   "q": "The following individuals: jose.Badguy@hushmail.com, robert.ripoff@gmx.com sent emails to the User Jimmy Wilson?",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q18",
+   "q": "What program did the User Jimmy Wilson have set to run when he logged on to the computer?",
+   "answer": "None of the other answers",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q19",
+   "q": "The SHA1 hash value for the AISB08.pdf file is: BDEBF09E8B2D404D1C483C3EBFB8AD37C780D909",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q20",
+   "q": "What encryption programs were used on this computer?",
+   "answer": "BCTextEncoder/Veracrypt",
+   "keys": [
+    "bctextencoder/veracrypt"
+   ]
+  },
+  {
+   "id": "Q22",
+   "q": "The SHA1 hash value for the Card Printers.htm file is: F6CF04DB3D1BA828E375BBFE988876CE06164126",
+   "answer": "true",
+   "keys": [],
+   "unscoreable": true
+  },
+  {
+   "id": "Q23",
+   "q": "What search engine did the User \"Jimmy Wilson\" use to search for: how to steal identities?",
+   "answer": "Bing",
+   "keys": [
+    "bing"
+   ]
+  },
+  {
+   "id": "Q24",
+   "q": "What is the last Date/Time the User \"Jimmy Wilson\" last ran the Windows Mail Application?",
+   "answer": "Sat, 25 January 2014 18:27:51 -00:00 UTC",
+   "keys": [
+    "18:27:51",
+    "-00:00",
+    "2014"
+   ]
+  },
+  {
+   "id": "Q25",
+   "q": "What is the SHA1 hash value of the Physical Disk?",
+   "answer": "a1102c70a50768b588225fdcad6efa5d5d57341b",
+   "keys": [
+    "a1102c70a50768b588225fdcad6efa5d5d57341b"
+   ]
+  }
+ ]
+}

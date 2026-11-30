@@ -166,6 +166,30 @@ class MCPClientManager:
         self._tool_cache.update(all_tools)
         return all_tools
 
+    def _qualify_tool_key(self, tool_key: str) -> str:
+        """서버 접두사가 빠진 도구 이름을 정식 키로 보정
+
+        LLM이 `dissect__search_filesystem` 대신 `search_filesystem`을 부르는 일이
+        잦다. 접미사가 일치하는 도구가 정확히 하나일 때만 보정하고, 여럿이면
+        어느 서버를 뜻하는지 확정할 수 없으므로 원본을 그대로 돌려준다
+
+        Args:
+            tool_key: 모델이 지정한 도구 이름
+
+        Returns:
+            보정된 도구 키, 확정할 수 없으면 원본
+        """
+        if "__" in tool_key:
+            return tool_key
+
+        suffix = f"__{tool_key}"
+        matches = [key for key in self._tool_to_server if key.endswith(suffix)]
+        if len(matches) != 1:
+            return tool_key
+
+        logger.info("tool_key_qualified", requested=tool_key, resolved=matches[0])
+        return matches[0]
+
     async def call_tool(
         self, tool_key: str, arguments: dict[str, Any] | None = None
     ) -> CallToolResult:
@@ -179,6 +203,9 @@ class MCPClientManager:
             MCPToolCallError: 도구 호출 실패 또는 타임아웃 시
         """
         server_name = self._tool_to_server.get(tool_key)
+        if server_name is None:
+            tool_key = self._qualify_tool_key(tool_key)
+            server_name = self._tool_to_server.get(tool_key)
         if server_name is None:
             raise MCPToolCallError(f"Unknown tool: {tool_key}")
 

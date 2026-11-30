@@ -439,6 +439,25 @@ def hitl_result_gate(state: ManagerState) -> dict[str, Any]:
     }
 
 
+_STRAY_BACKSLASH = re.compile(r'(?<!\\)((?:\\\\)*)\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})')
+
+
+def _escape_stray_backslashes(raw_json: str) -> str:
+    """JSON 이스케이프가 아닌 홑 백슬래시를 두 겹으로 바꾼 문자열
+
+    소형 모델은 Windows 경로를 "Documents and Settings\\<user>"처럼
+    홑 백슬래시로 써서 잘못된 이스케이프(\\<, \\C)가 되고, 계획 전체가
+    파싱 실패로 0단계가 됨
+
+    Args:
+        raw_json: 계획 JSON 원문
+
+    Returns:
+        보정한 JSON 문자열
+    """
+    return _STRAY_BACKSLASH.sub(lambda m: m.group(1) + "\\\\", raw_json)
+
+
 def _parse_plan_steps(plan_text: str) -> list[dict[str, Any]]:
     """계획 텍스트에서 JSON 단계 목록 파싱
 
@@ -446,9 +465,10 @@ def _parse_plan_steps(plan_text: str) -> list[dict[str, Any]]:
     중첩 중괄호를 처리하기 위해 마지막 } 기준으로 매칭.
     JSON 블록이 없으면 빈 목록 반환.
     """
-    match = re.search(r"```json\s*(\{[\s\S]*\})\s*```", plan_text)
+    match = re.search(r"```(?:json)?\s*(\{[\s\S]*\})\s*```", plan_text)
     if not match:
-        json_start = plan_text.find('{"steps"')
+        start_match = re.search(r'\{\s*"steps"\s*:', plan_text)
+        json_start = start_match.start() if start_match else -1
         if json_start == -1:
             logger.warning("plan_steps_json_not_found")
             return []
@@ -457,8 +477,11 @@ def _parse_plan_steps(plan_text: str) -> list[dict[str, Any]]:
     else:
         raw_json = match.group(1)
 
+    # 계획의 purpose·hints에는 줄바꿈이 섞이는데 엄격 모드는 문자열 안의
+    # 제어문자를 거부한다. 여기서 실패하면 계획이 0단계가 되어 실행이 통째로 비므로
+    # 관대하게 읽는다
     try:
-        data = json.loads(raw_json)
+        data = json.loads(raw_json, strict=False)
         return data.get("steps", [])
     except json.JSONDecodeError:
         try:
@@ -468,10 +491,20 @@ def _parse_plan_steps(plan_text: str) -> list[dict[str, Any]]:
             elif repaired.endswith("},") or repaired.endswith("}"):
                 if '"steps"' in repaired and not repaired.rstrip().endswith("]}"):
                     repaired = repaired.rstrip().rstrip(",") + "]}"
-            data = json.loads(repaired)
+            data = json.loads(repaired, strict=False)
             return data.get("steps", [])
         except json.JSONDecodeError:
-            logger.warning("plan_steps_json_parse_failed", raw_length=len(raw_json))
+            pass
+        try:
+            data = json.loads(_escape_stray_backslashes(raw_json), strict=False)
+            logger.info("plan_steps_backslash_repaired", raw_length=len(raw_json))
+            return data.get("steps", [])
+        except json.JSONDecodeError:
+            logger.warning(
+                "plan_steps_json_parse_failed",
+                raw_length=len(raw_json),
+                preview=raw_json[:300],
+            )
             return []
 
 
