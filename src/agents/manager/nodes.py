@@ -5,13 +5,21 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 import structlog
 
-from prompts.manager import build_planning_prompt, build_strategy_prompt
+from agents.capability import collect_capabilities, validate_plan
+from config import DiscoveryConfig, MCPConfig
+from discovery.catalog import TOOL_INDEX
+from discovery.proposal import build_proposals
+from discovery.recommender import filter_by_strategy
+from discovery.service import DiscoveryService
+from discovery.types import InstallState, MCPRecommendation
 from llm_provider.base import BaseLLMProvider
 from mcp_client.client import MCPClientManager
+from prompts.manager import build_planning_prompt, build_strategy_prompt
 from rag.service import RAGService
 from state.manager import ManagerState
 from state.messages import TaskAssignment
@@ -70,11 +78,75 @@ async def strategy_node(
     }
 
 
+MODEL_TIER_STRONG: tuple[str, ...] = ("opus", "sonnet")
+"""단계를 줄이고 자율성을 높이는 편이 나은 모델 등급 표식"""
+
+
+def _model_tier(model: str) -> str:
+    """모델명에서 등급 판별
+
+    Args:
+        model: LLM 모델 식별자
+
+    Returns:
+        strong 또는 빈 문자열
+    """
+    lowered = model.lower()
+    return "strong" if any(m in lowered for m in MODEL_TIER_STRONG) else ""
+
+
+def _probe_args_from_profile(system_profile: str) -> dict[str, Any]:
+    """시스템 프로필에서 탐색 도구 호출에 필요한 식별자 추출
+
+    dissect의 `list_plugins`처럼 열린 타겟 식별자를 요구하는 탐색 도구가 있어,
+    프로필 JSON의 `*_id` 필드를 그대로 인자로 전달
+
+    Args:
+        system_profile: open_target 등이 반환한 프로필 텍스트
+
+    Returns:
+        탐색 도구 호출 인자 (추출 실패 시 빈 dict)
+    """
+    if not system_profile.strip():
+        return {}
+    try:
+        data = json.loads(system_profile)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: value
+        for key, value in data.items()
+        if key.endswith("_id") and isinstance(value, str) and value
+    }
+
+
+def _format_capability_docs(capabilities: Any) -> str:
+    """역량 집합을 계획 프롬프트용 텍스트로 변환
+
+    Args:
+        capabilities: collect_capabilities 결과
+
+    Returns:
+        도구 및 기능 목록 텍스트
+    """
+    lines: list[str] = []
+    if capabilities.bare_tool_names:
+        lines.append("도구: " + ", ".join(sorted(capabilities.bare_tool_names)))
+    if capabilities.probed_names:
+        names = sorted(capabilities.probed_names)[:120]
+        lines.append("기능: " + ", ".join(names))
+    return "\n".join(lines)
+
+
 async def planning_node(
     state: ManagerState,
     *,
     llm: BaseLLMProvider,
     mcp: MCPClientManager,
+    mcp_config: MCPConfig | None = None,
+    max_steps: int = 12,
 ) -> dict[str, Any]:
     """수립된 전략을 바탕으로 세부 실행 계획 수립
 
@@ -88,6 +160,13 @@ async def planning_node(
     """
     server_names = mcp.connected_servers
     server_list = "\n".join(f"- {name}" for name in server_names) if server_names else ""
+
+    capabilities = await collect_capabilities(
+        mcp,
+        (mcp_config.capability_probes if mcp_config else None),
+        _probe_args_from_profile(state.get("system_profile") or ""),
+    )
+    capability_docs = _format_capability_docs(capabilities)
 
     rag_context = state.get("rag_context", "")
 
@@ -113,18 +192,142 @@ async def planning_node(
             state.get("analysis_strategy", ""),
             server_list,
             rag_context=rag_context,
+            system_profile=state.get("system_profile") or "",
+            capability_docs=capability_docs,
+            max_steps=max_steps,
+            model_tier=_model_tier(getattr(llm, "_config", None) and getattr(llm._config, "model", "") or ""),
         ),
     )
     plan_text = response.content if isinstance(response.content, str) else ""
     plan_steps = _parse_plan_steps(plan_text)
-    logger.info("plan_created", length=len(plan_text), steps=len(plan_steps))
+    if len(plan_steps) > max_steps:
+        logger.info(
+            "plan_truncated", generated=len(plan_steps), kept=max_steps
+        )
+        plan_steps = plan_steps[:max_steps]
+
+    issues = validate_plan(plan_steps, capabilities)
+    logger.info(
+        "plan_created",
+        length=len(plan_text),
+        steps=len(plan_steps),
+        capability_issues=len(issues),
+    )
 
     return {
         "messages": [{"role": "assistant", "content": response.content}],
         "analysis_plan": plan_text,
         "plan_steps": plan_steps,
+        "plan_issues": [
+            {
+                "step_index": i.step_index,
+                "kind": i.kind,
+                "name": i.name,
+                "detail": i.detail,
+            }
+            for i in issues
+        ],
         "phase": "execution",
     }
+
+
+async def discovery_node(
+    state: ManagerState,
+    *,
+    mcp_config: MCPConfig | None = None,
+    config_path: Path | None = None,
+    discovery_config: DiscoveryConfig | None = None,
+) -> dict[str, Any]:
+    """전략 확정 후 로컬 포렌식 도구 및 MCP 설치 후보 탐지
+
+    계획 수립 전에 실행해야 의미가 있음. `planning_node`가 연결된 MCP 서버
+    목록을 프롬프트에 주입하므로, 이 단계에서 서버가 추가되면 계획의 범위가
+    실제로 넓어짐
+
+    탐지된 추천 중 전략과 무관한 항목은 제외하고, 아직 등록되지 않았지만
+    설치 가능한 항목만 승인 후보로 올림
+
+    Args:
+        state: 전략이 확정된 Manager 상태
+        mcp_config: 현재 등록된 MCP 설정
+        config_path: mcp_servers.json 경로
+        discovery_config: 탐색 루트/타임아웃 설정
+
+    Returns:
+        discovery_report와 pending_mcp_installs가 채워진 상태 업데이트
+    """
+    service = DiscoveryService(
+        mcp_config=mcp_config,
+        config_path=config_path,
+        discovery_config=discovery_config,
+    )
+    report = await service.discover(verify=True)
+
+    strategy_text = state.get("analysis_strategy", "")
+    relevant = filter_by_strategy(report.recommendations, strategy_text)
+    report.recommendations = relevant
+    report.proposals = build_proposals(relevant)
+
+    pending = [
+        {
+            "server_id": rec.candidate.server_id,
+            "display_name": rec.candidate.display_name,
+            "description": rec.candidate.description,
+            "source": rec.candidate.source.value,
+            "matched_tools": [
+                TOOL_INDEX[tool_id].display_name
+                for tool_id in rec.matched_tools
+                if tool_id in TOOL_INDEX
+            ],
+            "install_state": rec.install_state.value,
+            "install_hint": rec.candidate.install_hint,
+            "reason": rec.reason,
+            "message": _build_install_prompt(rec),
+        }
+        for rec in relevant
+        if rec.install_state is not InstallState.CONFIGURED
+    ]
+
+    logger.info(
+        "discovery_node_completed",
+        detected=len(report.detected_tools),
+        relevant=len(relevant),
+        pending=len(pending),
+    )
+
+    return {
+        "discovery_report": report.model_dump(mode="json"),
+        "pending_mcp_installs": pending,
+        "phase": "mcp_discovery",
+    }
+
+
+def _build_install_prompt(recommendation: MCPRecommendation) -> str:
+    """사용자에게 보여줄 설치 확인 문구 생성
+
+    Args:
+        recommendation: 설치 후보 추천
+
+    Returns:
+        확인 알림에 사용할 한국어 문구
+    """
+    tool_names = [
+        TOOL_INDEX[tool_id].display_name
+        for tool_id in recommendation.matched_tools
+        if tool_id in TOOL_INDEX
+    ]
+    subject = (
+        ", ".join(tool_names)
+        if tool_names
+        else recommendation.candidate.display_name
+    )
+
+    if recommendation.install_state is InstallState.INSTALLED:
+        return (
+            f"{subject}의 MCP 서버가 이미 설치되어 있으나 등록되지 않았습니다. "
+            "등록하겠습니까?"
+        )
+    return f"{subject}의 MCP를 설치 가능합니다. 설치하겠습니까?"
 
 
 def routing_node(state: ManagerState) -> dict[str, Any]:
@@ -205,6 +408,26 @@ def hitl_plan_gate(state: ManagerState) -> dict[str, Any]:
     return {
         "hitl_pending": True,
         "hitl_type": "plan",
+    }
+
+
+def hitl_mcp_install_gate(state: ManagerState) -> dict[str, Any]:
+    """MCP 설치 제안 후 HITL 승인 대기 상태 설정
+
+    설치 후보가 없으면 대기하지 않고 계획 단계로 통과시킴
+
+    Args:
+        state: 탐지 리포트가 채워진 Manager 상태
+
+    Returns:
+        승인 대기 여부가 반영된 상태 업데이트
+    """
+    pending = state.get("pending_mcp_installs") or []
+    if not pending:
+        return {"hitl_pending": False, "hitl_type": ""}
+    return {
+        "hitl_pending": True,
+        "hitl_type": "mcp_install",
     }
 
 

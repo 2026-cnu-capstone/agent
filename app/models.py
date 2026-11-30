@@ -22,7 +22,7 @@ class Case(BaseModel):
     name: str
     description: str
     created_at: str
-    status: Literal["open", "closed", "running", "done", "failed"]
+    status: Literal["open", "closed", "running", "executed", "done", "failed"]
 
 
 class AnalysisRequest(BaseModel):
@@ -45,6 +45,18 @@ class PlanApproval(BaseModel):
 
     approved: bool
     feedback: str = ""
+
+
+class McpInstallApproval(BaseModel):
+    """MCP 서버 설치 승인 요청
+
+    Attributes:
+        approved: 설치 승인 여부
+        server_ids: 승인할 서버 키 목록 (None이면 제안된 전체)
+    """
+
+    approved: bool
+    server_ids: list[str] | None = None
 
 
 class StepUpdate(BaseModel):

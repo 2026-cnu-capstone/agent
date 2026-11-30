@@ -10,10 +10,9 @@ from typing import Any
 import structlog
 from langgraph.graph import END, START, StateGraph
 
-from llm_provider.anthropic import AnthropicProvider
+from constants import DEFAULT_MAX_ITERATIONS
 from llm_provider.base import BaseLLMProvider, ToolResult
 from llm_provider.tool_converter import mcp_tools_to_anthropic, mcp_tools_to_openai
-from constants import DEFAULT_MAX_ITERATIONS
 from mcp_client.client import MCPClientManager
 from state.messages import TaskResult as TaskResultType
 from state.sub_agent import SubAgentState
@@ -46,7 +45,7 @@ async def sub_agent_llm_node(
     else:
         tools = await mcp.list_tools()
 
-    if isinstance(llm, AnthropicProvider):
+    if llm.is_anthropic:
         tool_params = mcp_tools_to_anthropic(tools)
     else:
         tool_params = mcp_tools_to_openai(tools)
@@ -57,7 +56,7 @@ async def sub_agent_llm_node(
         system=system_prompt,
     )
 
-    if isinstance(llm, AnthropicProvider):
+    if llm.is_anthropic:
         content_blocks = []
         if response.content:
             content_blocks.append({"type": "text", "text": response.content})
@@ -123,7 +122,7 @@ async def sub_agent_tool_node(
         try:
             call_result = await mcp.call_tool(tc["name"], tc.get("arguments"))
             content = mcp.get_tool_result_text(call_result)
-            is_error = bool(call_result.isError)
+            is_error = bool(call_result.isError) or _is_error_payload(content)
         except Exception as exc:
             logger.error("sub_agent_tool_failed", tool=tc["name"], error=str(exc))
             content = f"Error: {exc}"
@@ -137,7 +136,7 @@ async def sub_agent_tool_node(
             )
         )
 
-    if isinstance(llm, AnthropicProvider):
+    if llm.is_anthropic:
         tool_messages: list[dict[str, Any]] = [
             {
                 "role": "user",
@@ -154,7 +153,29 @@ async def sub_agent_tool_node(
         "pending_tool_calls": [],
         "iteration_count": state["iteration_count"] + 1,
         "output_chunks": state["output_chunks"] + output_chunks,
+        "tool_calls_made": int(state.get("tool_calls_made", 0)) + len(results),
+        "tool_errors": int(state.get("tool_errors", 0))
+        + sum(1 for r in results if r.is_error),
     }
+
+
+def _is_error_payload(content: str) -> bool:
+    """도구 응답이 JSON 에러 객체인지 판별
+
+    dissect MCP 등은 실패를 isError=false로 감싼 {"error": ...} JSON으로
+    반환하므로, 이를 실패로 세지 않으면 대상에 닿지 못한 단계가 성공으로 기록됨
+
+    Args:
+        content: 도구 응답 텍스트
+
+    Returns:
+        최상위에 error 키를 가진 JSON 객체이면 True
+    """
+    try:
+        data = json.loads(content)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(data, dict) and bool(data.get("error"))
 
 
 def _is_error_chunk(chunk: str) -> bool:
@@ -195,17 +216,41 @@ async def sub_agent_finalize_node(
                 last_content = content
                 break
 
-    valid_chunks = [c for c in chunks if not _is_error_chunk(c)]
-    error_chunks = [c for c in chunks if _is_error_chunk(c)]
+    non_blank = [c for c in chunks if c and c.strip()]
+    valid_chunks = [c for c in non_blank if not _is_error_chunk(c)]
+    error_chunks = [c for c in non_blank if _is_error_chunk(c)]
+    tool_calls_made = int(state.get("tool_calls_made", 0))
+    tool_errors = int(state.get("tool_errors", 0))
 
     if last_content:
         output = last_content
     elif valid_chunks:
         output = "\n---\n".join(valid_chunks)
     else:
-        output = "\n---\n".join(chunks) if chunks else ""
+        output = "\n---\n".join(non_blank) if non_blank else ""
 
     has_error = bool(error_chunks) and not valid_chunks and not last_content
+
+    if not output.strip():
+        has_error = True
+        if tool_calls_made == 0:
+            reason = "LLM이 도구를 한 번도 호출하지 않고 빈 응답을 반환"
+        elif tool_errors >= tool_calls_made:
+            reason = f"도구 호출 {tool_calls_made}건이 모두 실패"
+        else:
+            reason = (
+                f"도구 호출 {tool_calls_made}건 중 {tool_errors}건 실패, "
+                "LLM 최종 응답 없음"
+            )
+        output = f"단계가 산출물을 만들지 못했습니다. ({reason})"
+        logger.warning(
+            "sub_agent_empty_output",
+            task_id=task["task_id"],
+            agent=task["agent_name"],
+            tool_calls_made=tool_calls_made,
+            tool_errors=tool_errors,
+            reason=reason,
+        )
 
     result: TaskResultType = {
         "task_id": task["task_id"],
@@ -314,6 +359,8 @@ def create_sub_agent_state(
         tools=tools or {},
         pending_tool_calls=[],
         iteration_count=0,
+        tool_calls_made=0,
+        tool_errors=0,
         max_iterations=max_iterations,
         output_chunks=[],
         result=None,
