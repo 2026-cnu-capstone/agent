@@ -362,6 +362,7 @@ async def save_workflow(case_id: str, body: WorkflowSaveReq):
         if exists is None:
             raise HTTPException(status_code=404, detail="Case not found")
 
+        # 같은 트랜잭션에서 전량 교체 → 노드 추가/삭제/이동 모두 반영
         await session.execute(
             text("DELETE FROM workflow_nodes WHERE case_id = :cid"), {"cid": case_id}
         )

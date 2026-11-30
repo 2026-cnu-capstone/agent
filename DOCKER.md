@@ -11,7 +11,7 @@
 `agent/.env` 파일을 열고 `DATABASE_URL`을 아래로 설정하세요.
 
 ```
-DATABASE_URL=postgresql+asyncpg://forensic_ai:<PASSWORD>@168.107.39.168:5432/forensic_ai
+DATABASE_URL=postgresql+asyncpg://forensic_ai:<PASSWORD>@<DB_SERVER_IP>:5432/forensic_ai
 ```
 
 ---
@@ -20,7 +20,7 @@ DATABASE_URL=postgresql+asyncpg://forensic_ai:<PASSWORD>@168.107.39.168:5432/for
 
 | 항목 | 값 |
 |------|-----|
-| Host | `168.107.39.168` |
+| Host | `<DB_SERVER_IP>` |
 | Port | `5432` |
 | Database | `forensic_ai` |
 | User | `forensic_ai` |
@@ -32,7 +32,7 @@ DATABASE_URL=postgresql+asyncpg://forensic_ai:<PASSWORD>@168.107.39.168:5432/for
 
 ### 방법 1 — pgAdmin 웹 UI (가장 쉬움)
 
-브라우저에서 접속: **http://168.107.39.168:5050**
+브라우저에서 접속: **http://<DB_SERVER_IP>:5050**
 
 | 항목 | 값 |
 |------|-----|
@@ -61,7 +61,7 @@ import asyncio, asyncpg
 
 async def check():
     conn = await asyncpg.connect(
-        "postgresql://forensic_ai:<PASSWORD>@168.107.39.168:5432/forensic_ai"
+        "postgresql://forensic_ai:<PASSWORD>@<DB_SERVER_IP>:5432/forensic_ai"
     )
     rows = await conn.fetch("SELECT * FROM cases ORDER BY created_at DESC LIMIT 10")
     for r in rows:
