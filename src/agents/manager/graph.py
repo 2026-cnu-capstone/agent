@@ -6,7 +6,10 @@ HITL 게이트는 run_agent.py에서 명시적으로 제어하므로,
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -39,7 +42,9 @@ from discovery.installer import MCPInstaller
 from discovery.proposal import apply_proposals
 from discovery.types import InstallOutcome, MCPRecommendation, ServerProposal
 from llm_provider.base import BaseLLMProvider
+from llm_provider.claude_code import is_limit_message
 from mcp_client.client import MCPClientManager
+from output.ledger import append_missing_values
 from node_graph import (
     add_followup_step,
     create_initial_graph,
@@ -248,6 +253,195 @@ FINDING_PATTERNS: tuple[str, ...] = (
 MEMO_MAX_ITEMS = 40
 """공유 메모에 유지할 최대 항목 수"""
 
+DISCOVERY_FOLLOWUP = os.environ.get("DISCOVERY_FOLLOWUP", "1") != "0"
+"""발견 기반 후속 단계 사용 여부
+
+하위 에이전트가 [FOLLOWUP_NEEDED] 표시를 써야만 후속 단계가 생기는
+기존 장치는 소형 모델에서 한 번도 작동하지 않음(20회 중 0회). 관리자가 단계
+결과에서 발견된 프로그램 설치 폴더를 모아 후속 단계를 직접 만듦. DISCOVERY_FOLLOWUP=0이면 끔
+"""
+
+DISCOVERY_MAX_STEPS = 2
+"""발견 기반 후속 단계 최대 개수"""
+
+DISCOVERY_FOLDERS_PER_STEP = 4
+"""후속 단계 하나가 맡는 프로그램 폴더 수"""
+
+_PROGRAM_FOLDER = re.compile(r"program files[\\/]+([^\\/\n\"`|*?<>:]{2,40}?)[\\/]", re.IGNORECASE)
+_SYSTEM_FOLDERS = {
+    "common files", "windows nt", "internet explorer", "outlook express",
+    "windows media player", "windowsupdate", "uninstall information",
+    "movie maker", "netmeeting", "online services", "msn gaming zone",
+    "microsoft frontpage", "xerox", "complus applications",
+}
+"""Windows 기본 설치 폴더 (발견 대상에서 제외)"""
+
+
+def discover_program_folders(output: str) -> list[str]:
+    """단계 결과에 나온 Program Files 아래 프로그램 폴더 이름 (등장 순서, 중복 제외)
+
+    Args:
+        output: 단계 결과 텍스트
+
+    Returns:
+        폴더 이름 목록
+    """
+    found: dict[str, str] = {}
+    for name in _PROGRAM_FOLDER.findall(output or ""):
+        clean = name.strip()
+        key = clean.lower()
+        if len(clean) >= 2 and key not in _SYSTEM_FOLDERS and key not in found:
+            found[key] = clean
+    return list(found.values())
+
+
+DISCOVERY_PREFETCH = os.environ.get("DISCOVERY_PREFETCH", "1") != "0"
+"""후속 단계를 만들 때 관리자가 폴더 안 설정·로그 파일 후보를 미리 찾아 힌트로 줄지 여부
+
+소형 모델은 하위 폴더 패턴(/*/*)을 쓰지 않아 Agent/Data/AGENT.INI 같은
+하위 폴더 파일에 닿지 못함(10회 중 0회). DISCOVERY_PREFETCH=0이면 끔
+"""
+
+_CANDIDATE_EXT = (".ini", ".log", ".cfg", ".txt")
+DISCOVERY_FILES_PER_FOLDER = 6
+"""폴더 하나에서 힌트로 줄 파일 후보 수"""
+
+
+async def discovery_candidates(mcp: MCPClientManager, folders: list[str]) -> list[str]:
+    """프로그램 폴더의 두 단계 깊이까지에서 찾은 설정·로그 파일 경로
+
+    .ini를 먼저, 얕은 경로를 먼저 둠
+
+    Args:
+        mcp: MCP 클라이언트
+        folders: 프로그램 폴더 이름
+
+    Returns:
+        파일 경로 목록 (조회 실패 시 빈 목록)
+    """
+    try:
+        listed = mcp.get_tool_result_text(await mcp.call_tool("dissect__list_targets", {}))
+        target = re.search(r'"target_id"\s*:\s*"([^"]+)"', listed)
+        if not target:
+            return []
+        paths: list[str] = []
+        for folder in folders:
+            found: list[str] = []
+            for depth in ("*", "*/*"):
+                result = await mcp.call_tool("dissect__search_filesystem", {
+                    "target_id": target.group(1),
+                    "pattern": f"/c:/Program Files/{folder}/{depth}",
+                    "limit": 300,
+                })
+                text = mcp.get_tool_result_text(result)
+                try:
+                    found += json.loads(text).get("matches", [])
+                except (ValueError, AttributeError):
+                    continue
+            picked = sorted(
+                {p for p in found if p.lower().endswith(_CANDIDATE_EXT)},
+                key=lambda p: (not p.lower().endswith(".ini"), p.count("/"), p.lower()),
+            )
+            paths += picked[:DISCOVERY_FILES_PER_FOLDER]
+        return paths
+    except Exception as exc:
+        logger.warning("discovery_candidates_failed", error=str(exc))
+        return []
+
+
+DISCOVERY_READ = os.environ.get("DISCOVERY_READ", "1") != "0"
+"""후속 단계의 설정·로그 파일 후보를 관리자가 직접 읽어 결과에 넣을지 여부
+
+하위 에이전트에게 후보를 많이 주면 일부만 읽음(mIRC 설정 3/9).
+읽기는 코드로 하고 해석은 보고서 단계가 함. DISCOVERY_READ=0이면 끔
+"""
+
+DISCOVERY_READ_CHARS = 12000
+"""파일 하나에서 결과에 넣을 최대 글자 수"""
+
+
+async def read_discovery_files(mcp: MCPClientManager, paths: list[str]) -> dict[str, Any] | None:
+    """후보 파일을 읽어 만든 관리자 단계 결과
+
+    Args:
+        mcp: MCP 클라이언트
+        paths: 읽을 파일 경로
+
+    Returns:
+        TaskResult 형식 dict, 읽은 내용이 없으면 None
+    """
+    if not paths:
+        return None
+    try:
+        listed = mcp.get_tool_result_text(await mcp.call_tool("dissect__list_targets", {}))
+        target = re.search(r'"target_id"\s*:\s*"([^"]+)"', listed)
+        if not target:
+            return None
+        parts: list[str] = []
+        for path in paths:
+            result = await mcp.call_tool("dissect__read_file", {
+                "target_id": target.group(1), "path": path, "max_bytes": 65536,
+            })
+            text = mcp.get_tool_result_text(result)
+            try:
+                content = str(json.loads(text).get("content") or "")
+            except (ValueError, AttributeError):
+                content = ""
+            if content.strip():
+                parts.append(f"### {path}\n{content[:DISCOVERY_READ_CHARS]}")
+    except Exception as exc:
+        logger.warning("discovery_read_failed", error=str(exc))
+        return None
+    if not parts:
+        return None
+    return {
+        "task_id": str(uuid.uuid4())[:8],
+        "agent_name": "manager",
+        "status": "success",
+        "output": "[관리자 확인] 발견 프로그램 설정·로그 파일 원문\n\n" + "\n\n".join(parts),
+        "raw_output_ref": "",
+        "artifacts": [],
+        "origin": "discovery_read",
+    }
+
+
+def build_discovery_step(
+    index: int, folders: list[str], parent_index: int, candidates: list[str] | None = None
+) -> dict[str, Any]:
+    """발견된 프로그램 폴더를 조사하는 후속 단계 정의
+
+    Args:
+        index: 새 단계 번호
+        folders: 조사할 프로그램 폴더 이름
+        parent_index: 마지막으로 실행한 단계 인덱스
+        candidates: 관리자가 미리 찾은 설정·로그 파일 경로 (있으면 이 파일을 읽도록 힌트에 넣음)
+
+    Returns:
+        계획 단계 dict
+    """
+    names = ", ".join(folders)
+    patterns = " / ".join(f"/c:/Program Files/{f}/*" for f in folders)
+    return {
+        "index": index,
+        "name": f"발견 프로그램 설치 폴더 확인: {names}",
+        "mcp_server": "dissect",
+        "purpose": (
+            f"앞 단계 실행 흔적에서 발견된 프로그램({names})의 설치 폴더에서 "
+            "설정·로그 파일(.ini, .log, .cfg, .txt 등)을 찾아 읽고, 사용자 이름·이메일 주소·"
+            "서버·계정 등 설정값과 사용 기록을 확인한다"
+        ),
+        "artifacts": [f"Program Files/{f}" for f in folders],
+        "hints": (
+            f"read_file로 읽을 파일: {', '.join(candidates)}. 그 밖의 파일은 search_filesystem 패턴 {patterns}"
+            if candidates else
+            f"search_filesystem 패턴: {patterns} (하위 폴더는 /*/* 추가). "
+            "찾은 설정·로그 파일은 read_file로 읽음"
+        ),
+        "parent_index": parent_index,
+        "origin": "discovery",
+    }
+
+
 
 def extract_findings(step_name: str, output: str, limit: int = 6) -> list[str]:
     """단계 출력에서 다음 단계가 참조할 핵심 값 추출
@@ -410,6 +604,9 @@ async def run_execution(
     results: list[TaskResult] = list(state.get("task_results", []))
     evidence_repo: list[dict[str, Any]] = []
     followup_count = 0
+    discovered: list[str] = []
+    discovery_steps = 0
+    manager_reads: list[TaskResult] = []
     total = len(plan_steps)
     graph = state.get("node_graph") or create_initial_graph()
 
@@ -444,6 +641,8 @@ async def run_execution(
 
     context = ""
     findings_memo: list[str] = list(state.get("findings_memo") or [])
+    limit_reached = False
+    dfxml_seconds = 0.0
     i = 0
 
     async def dispatch_step(
@@ -486,6 +685,7 @@ async def run_execution(
             "started": started,
             "sub_result": None,
             "error": None,
+            "limit_reached": False,
         }
         try:
             memo_text = format_findings_memo(findings_memo)
@@ -501,6 +701,7 @@ async def run_execution(
         except Exception as exc:
             logger.error("sub_agent_failed", agent=agent, error=str(exc))
             payload["error"] = str(exc)
+            payload["limit_reached"] = is_limit_message(str(exc))
         return payload
 
     precomputed: dict[int, dict[str, Any]] = {}
@@ -641,10 +842,25 @@ async def run_execution(
                 "raw_output_ref": "",
                 "artifacts": [],
             })
+            if dispatched.get("limit_reached"):
+                limit_reached = True
+                logger.error(
+                    "execution_aborted_by_limit",
+                    step_index=i,
+                    completed=len(results),
+                    planned=len(plan_steps),
+                )
+                break
         elif sub_result and sub_result.get("result"):
             results.append(sub_result["result"])
             step_output = sub_result["result"].get("output", "")
             context = step_output[:500]
+            if DISCOVERY_FOLLOWUP:
+                known = {d.lower() for d in discovered}
+                discovered.extend(
+                    f for f in discover_program_folders(step_output)
+                    if f.lower() not in known
+                )
             if sub_result["result"].get("status") == "success":
                 findings_memo.extend(
                     extract_findings(
@@ -662,6 +878,11 @@ async def run_execution(
             })
 
         last_result = results[-1]
+        # 단계 소요시간은 DB 저장 경로에서만 계산되어 실험 실행(db_engine=None)에서는
+        # 사라진다. 분포 지표(P4-4)의 원자료이므로 결과에 직접 남긴다
+        last_result["elapsed_sec"] = round(
+            (datetime.now(timezone.utc) - step_start_time).total_seconds(), 2
+        )
         graph = update_step_done(
             graph, i, last_result.get("status", "error"),
             output_summary=last_result.get("output", ""),
@@ -670,6 +891,7 @@ async def run_execution(
         dfxml_frag = ""
         if last_result.get("status") == "success":
             dfxml_llm = light_llm or llm
+            dfxml_started = datetime.now(timezone.utc)
             try:
                 dfxml_resp = await dfxml_llm.chat(
                     messages=[{
@@ -689,6 +911,10 @@ async def run_execution(
                     task_id=task["task_id"],
                     error=str(exc),
                 )
+
+            dfxml_seconds += (
+                datetime.now(timezone.utc) - dfxml_started
+            ).total_seconds()
 
             if dfxml_frag:
                 evidence_repo.append({
@@ -766,6 +992,7 @@ async def run_execution(
                 "purpose": suggested.get("purpose", follow_up.get("reason", "")),
                 "artifacts": [],
                 "hints": suggested.get("hints", ""),
+                "parent_index": i,
             }
             plan_steps.append(new_step)
             total = len(plan_steps)
@@ -780,6 +1007,26 @@ async def run_execution(
             )
 
         i += 1
+
+        pending = discovered[
+            discovery_steps * DISCOVERY_FOLDERS_PER_STEP:
+            (discovery_steps + 1) * DISCOVERY_FOLDERS_PER_STEP
+        ]
+        if (
+            DISCOVERY_FOLLOWUP and i == len(plan_steps) and pending
+            and discovery_steps < DISCOVERY_MAX_STEPS and not limit_reached
+        ):
+            candidates = await discovery_candidates(mcp, pending) if DISCOVERY_PREFETCH else []
+            if DISCOVERY_READ:
+                read_result = await read_discovery_files(mcp, candidates)
+                if read_result:
+                    manager_reads.append(read_result)
+            new_step = build_discovery_step(len(plan_steps) + 1, pending, i - 1, candidates)
+            plan_steps.append(new_step)
+            total = len(plan_steps)
+            discovery_steps += 1
+            graph = add_followup_step(graph, len(plan_steps) - 1, new_step["name"])
+            logger.info("discovery_step_added", folders=pending, new_total=total)
 
     if db_engine and db_session_id:
         results_text = "\n".join(
@@ -834,10 +1081,12 @@ async def run_execution(
 
     return {
         **state,
-        "task_results": results,
+        "task_results": results + manager_reads,
         "evidence_repository": evidence_repo,
         "node_graph": graph,
         "findings_memo": findings_memo,
+        "limit_reached": limit_reached,
+        "dfxml_seconds": round(dfxml_seconds, 2),
         "plan_issues": [
             *(state.get("plan_issues") or []),
             *[
@@ -890,7 +1139,7 @@ async def run_report(
 
     return {
         "summary": result.get("summary", ""),
-        "report": result.get("report", ""),
+        "report": append_missing_values(result.get("report", ""), task_results),
         "dfxml": result.get("dfxml", ""),
         "dfxml_fragments": result.get("dfxml_fragments", {}),
         "node_graph": graph,

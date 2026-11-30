@@ -38,6 +38,13 @@ class SubAgentState(TypedDict):
     tool_errors: int
     """실패로 반환된 도구 호출 건수"""
 
+    tool_trace: list[dict[str, Any]]
+    """도구 호출 이력 (도구명·인자·성공여부·소요시간·출력 앞부분)
+
+    계획 준수 여부 검증과 사후 추적에 필요하나 상태에만 있다가 사라지므로
+    TaskResult로 옮겨 결과 파일에 보존
+    """
+
     max_iterations: int
     """최대 허용 반복 횟수"""
 

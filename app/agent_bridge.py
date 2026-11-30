@@ -12,6 +12,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 AGENT_ROOT = Path(__file__).parent.parent
 AGENT_SRC = AGENT_ROOT / "src"
@@ -84,7 +85,8 @@ def _resolve_api_choice(settings) -> str:
     """현재 선택값의 실제 프로바이더 ID 해석
 
     "default"는 .env의 LLM 설정에 따라 claude_code/mindlogic/openai/anthropic 중
-    하나로 결정됨
+    하나로 결정됨. LLM_BASE_URL이 Mindlogic 게이트웨이를 가리킬 때만 mindlogic으로
+    판정하며, 다른 base_url(api.openai.com 등)은 openai로 판정
 
     Args:
         settings: 로드된 Settings 인스턴스
@@ -96,9 +98,10 @@ def _resolve_api_choice(settings) -> str:
         return _api_choice
     if settings.llm.provider == LLMProvider.CLAUDE_CODE:
         return "claude_code"
-    if settings.llm.provider == LLMProvider.OPENAI and settings.llm.base_url:
-        return "mindlogic" if settings.mindlogic_api_key else "openai"
     if settings.llm.provider == LLMProvider.OPENAI:
+        base_host = urlparse(settings.llm.base_url or "").netloc
+        if base_host and base_host == urlparse(settings.mindlogic_base_url).netloc:
+            return "mindlogic"
         return "openai"
     return "anthropic"
 
@@ -449,6 +452,7 @@ class WebSocketExecutionCallback:
                 "total": total,
                 "step_name": step.get("name", step.get("purpose", "")),
                 "agent_name": agent_name,
+                "parent_index": step.get("parent_index"),
             })
         )
 

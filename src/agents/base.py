@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import json
+import os
+import re
+import time
 from dataclasses import asdict
 from functools import partial
 from typing import Any
@@ -18,6 +22,12 @@ from state.messages import TaskResult as TaskResultType
 from state.sub_agent import SubAgentState
 
 logger = structlog.get_logger()
+
+TOOL_TRACE_HEAD = 400
+"""도구 호출 기록에 남길 출력 앞부분 길이
+
+전체를 보관하면 결과 파일이 수백 MB가 되므로 식별에 필요한 만큼만 남김
+"""
 
 
 async def sub_agent_llm_node(
@@ -117,16 +127,31 @@ async def sub_agent_tool_node(
         mcp: 이 Sub-Agent 전용 MCP 클라이언트
     """
     results: list[ToolResult] = []
+    trace: list[dict[str, Any]] = []
 
     for tc in state["pending_tool_calls"]:
+        started = time.monotonic()
         try:
             call_result = await mcp.call_tool(tc["name"], tc.get("arguments"))
             content = mcp.get_tool_result_text(call_result)
             is_error = bool(call_result.isError) or _is_error_payload(content)
+            if is_error and PLUGIN_RECOVERY and _missing_plugin(content):
+                content, is_error = await _recover_plugin_call(mcp, tc, content)
         except Exception as exc:
             logger.error("sub_agent_tool_failed", tool=tc["name"], error=str(exc))
             content = f"Error: {exc}"
             is_error = True
+
+        # 어떤 도구를 어떤 인자로 불렀는지는 상태에만 있다가 사라진다.
+        # 계획 준수 여부 검증과 사후 추적을 위해 결과에 실어 보존한다
+        trace.append({
+            "tool": tc["name"],
+            "arguments": tc.get("arguments") or {},
+            "is_error": is_error,
+            "elapsed_sec": round(time.monotonic() - started, 2),
+            "output_chars": len(content),
+            "output_head": content[:TOOL_TRACE_HEAD],
+        })
 
         results.append(
             ToolResult(
@@ -153,10 +178,177 @@ async def sub_agent_tool_node(
         "pending_tool_calls": [],
         "iteration_count": state["iteration_count"] + 1,
         "output_chunks": state["output_chunks"] + output_chunks,
+        "tool_trace": list(state.get("tool_trace") or []) + trace,
         "tool_calls_made": int(state.get("tool_calls_made", 0)) + len(results),
         "tool_errors": int(state.get("tool_errors", 0))
         + sum(1 for r in results if r.is_error),
     }
+
+
+def _message_text(content: Any) -> str:
+    """어시스턴트 메시지 본문에서 텍스트만 추출
+
+    Anthropic 포맷 프로바이더는 content를 블록 리스트로 저장하므로
+    문자열만 읽으면 LLM의 최종 답변을 통째로 놓침
+
+    Args:
+        content: 메시지의 content 필드
+
+    Returns:
+        텍스트 블록을 이어붙인 문자열
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+
+    parts = [
+        str(block.get("text", ""))
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    return "\n".join(part for part in parts if part.strip())
+
+
+PLUGIN_RECOVERY = os.environ.get("PLUGIN_RECOVERY", "1") != "0"
+"""대상 이미지에서 실행할 수 없는 플러그인 호출의 복구 사용 여부
+
+PLUGIN_RECOVERY=0이면 끔
+"""
+
+PLUGIN_SUBSTITUTE_RATIO = 0.93
+"""자동 대체 실행 유사도 하한
+
+evtx.evtx → evt.evt(0.96)처럼 같은 기능의 대상 OS용 플러그인은 대체하고,
+etl.etl → evt.evt(0.91)처럼 이름만 비슷한 다른 기능은 대체하지 않는 경계
+"""
+
+PLUGIN_SUGGEST_RATIO = 0.6
+"""대체하지 않을 때 후보로 제시할 유사도 하한"""
+
+_MISSING_PLUGIN = re.compile(r"Function '([^']+)' not found")
+_PLUGIN_NAME = re.compile(r'"name"\s*:\s*"([^"]+)"')
+"""list_plugins 응답(플러그인마다 JSON 객체가 따로 옴)에서 이름 추출"""
+_callable_plugins: dict[str, list[str]] = {}
+"""target_id별 실행 가능 플러그인 목록 캐시
+
+목록은 이미지에만 달려 있어 단계·클라이언트 간 공유
+"""
+
+
+def _missing_plugin(content: str) -> str:
+    """없는 플러그인 오류에서 요청한 플러그인 이름
+
+    Args:
+        content: 도구 응답 텍스트
+
+    Returns:
+        플러그인 이름, 해당 오류가 아니면 빈 문자열
+    """
+    match = _MISSING_PLUGIN.search(content or "")
+    return match.group(1) if match else ""
+
+
+async def _callable_plugin_names(
+    mcp: MCPClientManager, tool_name: str, target_id: str
+) -> list[str]:
+    """대상 이미지에서 실행 가능한 플러그인 이름 목록 (캐시)
+
+    Args:
+        mcp: MCP 클라이언트
+        tool_name: 실패한 query_plugin 도구의 전체 이름
+        target_id: 대상 ID
+
+    Returns:
+        플러그인 이름 목록, 조회 실패 시 빈 목록
+        (실패도 캐시해 재조회로 시간을 쓰지 않음)
+    """
+    key = target_id
+    if key not in _callable_plugins:
+        list_tool = tool_name.replace("query_plugin", "list_plugins")
+        try:
+            result = await mcp.call_tool(
+                list_tool, {"target_id": target_id, "callable_only": True}
+            )
+            text = mcp.get_tool_result_text(result)
+            _callable_plugins[key] = list(dict.fromkeys(_PLUGIN_NAME.findall(text)))
+        except Exception as exc:
+            logger.warning("callable_plugins_failed", error=str(exc))
+            _callable_plugins[key] = []
+    return _callable_plugins[key]
+
+
+def _plugin_candidates(
+    requested: str, names: list[str]
+) -> list[tuple[str, float]]:
+    """요청 이름과 비슷한 실행 가능 플러그인 (유사도 내림차순)
+
+    같은 모듈 경로(앞 세 마디)를 공유하는 플러그인과
+    문자열 유사 플러그인을 합친 목록
+
+    Args:
+        requested: 요청한 플러그인 이름
+        names: 실행 가능 플러그인 목록
+
+    Returns:
+        (이름, 유사도) 목록, 최대 8개
+    """
+    prefix = ".".join(requested.split(".")[:3]) + "."
+    scored = {n: difflib.SequenceMatcher(None, requested, n).ratio() for n in names}
+    picked = {n for n, r in scored.items() if r >= PLUGIN_SUGGEST_RATIO}
+    picked |= {n for n in names if n.startswith(prefix)}
+    ranked = sorted(((n, round(scored[n], 2)) for n in picked), key=lambda x: -x[1])
+    return ranked[:8]
+
+
+async def _recover_plugin_call(
+    mcp: MCPClientManager, tc: dict[str, Any], content: str
+) -> tuple[str, bool]:
+    """실행할 수 없는 플러그인 호출의 복구 결과
+
+    대상 OS에 없는 플러그인(XP 이미지에 evtx 등)을 부르면 오류만 돌아와
+    소형 모델이 대안을 찾지 못하고 단계가 실패한다. 같은 기능의 대응 플러그인이
+    분명하면 그것으로 실행하고, 아니면 실행 가능한 후보 목록을 오류에 붙여 돌려줌
+
+    Args:
+        mcp: MCP 클라이언트
+        tc: 실패한 도구 호출
+        content: 원래 오류 응답
+
+    Returns:
+        (응답 텍스트, 오류 여부)
+    """
+    args = dict(tc.get("arguments") or {})
+    requested = _missing_plugin(content)
+    target_id = str(args.get("target_id", ""))
+    names = await _callable_plugin_names(mcp, tc["name"], target_id)
+    if not names:
+        return content, True
+    candidates = _plugin_candidates(requested, names)
+    if candidates and candidates[0][1] >= PLUGIN_SUBSTITUTE_RATIO:
+        substitute = candidates[0][0]
+        result = await mcp.call_tool(tc["name"], {**args, "plugin_name": substitute})
+        text = mcp.get_tool_result_text(result)
+        failed = bool(result.isError) or _is_error_payload(text)
+        logger.info(
+            "plugin_substituted",
+            requested=requested,
+            substitute=substitute,
+            failed=failed,
+        )
+        note = (
+            f"[안내] '{requested}'는 이 이미지에서 실행할 수 없어 "
+            f"같은 기능의 '{substitute}'로 실행한 결과입니다.\n"
+        )
+        return note + text, failed
+    names_only = [c for c, _ in candidates]
+    logger.info("plugin_unavailable", requested=requested, candidates=names_only)
+    hint = ", ".join(names_only) if names_only else "없음 (list_plugins로 확인)"
+    note = (
+        f"\n[안내] '{requested}'는 이 이미지에서 실행할 수 없습니다. "
+        f"실행 가능한 비슷한 플러그인: {hint}"
+    )
+    return content + note, True
 
 
 def _is_error_payload(content: str) -> bool:
@@ -207,14 +399,16 @@ async def sub_agent_finalize_node(
     """
     task = state["task"]
     chunks = state["output_chunks"]
+    tool_trace = list(state.get("tool_trace") or [])
 
     last_content = ""
     for msg in reversed(state["messages"]):
-        if msg.get("role") == "assistant" and msg.get("content"):
-            content = msg["content"]
-            if isinstance(content, str) and content.strip():
-                last_content = content
-                break
+        if msg.get("role") != "assistant":
+            continue
+        text = _message_text(msg.get("content"))
+        if text.strip():
+            last_content = text
+            break
 
     non_blank = [c for c in chunks if c and c.strip()]
     valid_chunks = [c for c in non_blank if not _is_error_chunk(c)]
@@ -230,6 +424,28 @@ async def sub_agent_finalize_node(
         output = "\n---\n".join(non_blank) if non_blank else ""
 
     has_error = bool(error_chunks) and not valid_chunks and not last_content
+
+    # 도구가 전부 실패했는데 LLM이 "수행 불가"를 산문으로 보고하면 산출물이
+    # 존재하므로 성공으로 기록된다. 대상에 닿지도 못한 단계를 성공으로 세면
+    # 완료율과 실패 분류가 실제와 반대로 나오므로 별도로 판정한다
+    if (
+        not has_error
+        and tool_calls_made > 0
+        and tool_errors >= tool_calls_made
+        and not valid_chunks
+    ):
+        has_error = True
+        logger.warning(
+            "sub_agent_all_tools_failed",
+            task_id=task["task_id"],
+            tool_calls_made=tool_calls_made,
+            tool_errors=tool_errors,
+        )
+        output = (
+            f"단계가 대상에 접근하지 못했습니다. "
+            f"(도구 호출 {tool_calls_made}건이 모두 실패, LLM 서술 보고만 존재)\n\n"
+            f"{output}"
+        )
 
     if not output.strip():
         has_error = True
@@ -261,6 +477,7 @@ async def sub_agent_finalize_node(
         "artifacts": [],
         "follow_up": None,
     }
+    result["tool_trace"] = tool_trace
 
     return {"result": result}
 
@@ -363,6 +580,7 @@ def create_sub_agent_state(
         tool_errors=0,
         max_iterations=max_iterations,
         output_chunks=[],
+        tool_trace=[],
         result=None,
         dfxml_fragment="",
     )
